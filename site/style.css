@@ -10,7 +10,7 @@ html{scroll-behavior:smooth}
 body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15px;line-height:1.6;min-height:100vh;overflow-x:hidden}
 a{color:inherit;text-decoration:none}
 .hidden{display:none!important}
-#particles{position:fixed;inset:0;z-index:0;pointer-events:none}
+#particles{position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.32}
 .wrap{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:0 1.5rem}
 nav{position:sticky;top:0;z-index:20;backdrop-filter:blur(10px);background:rgba(8,9,11,.72);border-bottom:1px solid var(--border)}
 .nav-in{max-width:1180px;margin:0 auto;padding:.9rem 1.5rem;display:flex;align-items:center;justify-content:space-between}

@@ -178,6 +178,20 @@ def _lint_patched(patched: str, language: str) -> tuple[bool | None, str]:
         if not tool:
             return None, f"no syntax checker for {language}"
         if shutil.which(tool) is None:
+            if tool == "php" and shutil.which("docker") is not None:
+                try:
+                    proc = subprocess.run(
+                        ["docker", "exec", "-i", "dvwa", "php", "-l"],
+                        input=patched,
+                        capture_output=True,
+                        text=True,
+                        timeout=15,
+                    )
+                    if proc.returncode == 0:
+                        return True, "php syntax ok (dvwa container)"
+                    return False, f"php syntax error (dvwa container): {(proc.stderr or proc.stdout).strip()[:300]}"
+                except Exception:
+                    pass
             return None, f"{tool} not installed; skipped syntax check"
         fd, path = tempfile.mkstemp(suffix=suffix)
         try:

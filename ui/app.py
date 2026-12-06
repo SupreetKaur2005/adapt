@@ -7,6 +7,7 @@ import glob
 import subprocess
 import zipfile
 from fastapi import FastAPI, File, UploadFile, Form, BackgroundTasks
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse, FileResponse
 from starlette.background import BackgroundTask
@@ -19,6 +20,13 @@ import sys as _sys
 _sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "src")))
 
 app = FastAPI()
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 # Serve static files for the frontend
 app.mount("/static", StaticFiles(directory="ui/static"), name="static")

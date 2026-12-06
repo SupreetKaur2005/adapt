@@ -44,8 +44,9 @@ def main() -> int:
     (SITE / "demo_report.json").write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
 
     # Copy CSS/JS as-is.
-    for asset in ("style.css", "app.js"):
-        shutil.copy2(STATIC / asset, SITE / asset)
+    for asset in ("style.css", "app.js", "chart.umd.min.js"):
+        if (STATIC / asset).is_file():
+            shutil.copy2(STATIC / asset, SITE / asset)
 
     # index.html with root-relative asset paths (no FastAPI /static prefix).
     html = (STATIC / "index.html").read_text(encoding="utf-8")

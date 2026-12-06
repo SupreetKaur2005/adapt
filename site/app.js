@@ -36,12 +36,13 @@ function showView(name){
   document.getElementById('nav-home').classList.toggle('active', name==='landing');
   document.getElementById('nav-use').classList.toggle('active', name==='use');
   document.getElementById('nav-demo').classList.toggle('active', name==='demo');
-  const pc=document.getElementById('particles'); if(pc) pc.style.opacity = name==='landing' ? '1':'0.12';
+  const pc=document.getElementById('particles'); if(pc) pc.style.opacity = name==='landing' ? '0.32':'0.12';
   if(name==='landing'){ window.__startParticles&&window.__startParticles(); } else { window.__stopParticles&&window.__stopParticles(); }
   scrollTo({top:0,behavior:'smooth'});
 }
 
 let activeTab='git', currentSimId=null, pollTimer=null, polling=false, timer=null, startTs=null, chartUse=null, chartDemo=null, shownLogs=0;
+const API_BASE=(location.hostname==='127.0.0.1'||location.hostname==='localhost')?'':'http://127.0.0.1:8000';
 function switchTab(t){ activeTab=t;
   document.getElementById('tab-git-btn').classList.toggle('active',t==='git');
   document.getElementById('tab-zip-btn').classList.toggle('active',t==='zip');
@@ -58,12 +59,12 @@ function submitRun(){
     const url=document.getElementById('git-url').value.trim();
     if(!url){ alert('Enter a Git repository URL'); return; }
     const fd=new FormData(); fd.append('repo_url',url); fd.append('n_rounds',rounds);
-    fetchP=fetch('/api/submit_git',{method:'POST',body:fd});
+    fetchP=fetch(API_BASE+'/api/submit_git',{method:'POST',body:fd});
   } else {
     const fi=document.getElementById('zip-file');
     if(!fi.files||!fi.files[0]){ alert('Select a ZIP archive'); return; }
     const fd=new FormData(); fd.append('file',fi.files[0]); fd.append('n_rounds',rounds);
-    fetchP=fetch('/api/submit_zip',{method:'POST',body:fd});
+    fetchP=fetch(API_BASE+'/api/submit_zip',{method:'POST',body:fd});
   }
   startEpisode(fetchP);
 }
@@ -82,7 +83,7 @@ function startEpisode(fetchP){
 }
 function poll(){ polling=true;
   const tick=async()=>{ if(!polling||!currentSimId) return;
-    try{ const r=await fetch('/api/status/'+currentSimId); if(r.ok){ const d=await r.json();
+    try{ const r=await fetch(API_BASE+'/api/status/'+currentSimId); if(r.ok){ const d=await r.json();
       (d.logs||[]).slice(shownLogs).forEach(l=>logTo('log',l)); shownLogs=(d.logs||[]).length;
       if(d.status==='completed'||d.status==='error'){ polling=false; stopTimer();
         const b=document.getElementById('status-badge');
@@ -96,7 +97,7 @@ function poll(){ polling=true;
 function stopTimer(){ polling=false; if(pollTimer)clearTimeout(pollTimer); if(timer){clearInterval(timer);timer=null;} }
 function resetUse(){ stopTimer(); currentSimId=null;
   document.getElementById('use-dash').classList.add('hidden'); document.getElementById('use-input').classList.remove('hidden'); }
-function downloadReport(){ if(currentSimId) location.href='/api/download_report/'+currentSimId; else alert('No completed run to export — this preview runs on your local install.'); }
+function downloadReport(){ if(currentSimId) location.href=API_BASE+'/api/download_report/'+currentSimId; else alert('No completed run to export — this preview runs on your local install.'); }
 
 function logTo(elId,text){ const c=document.getElementById(elId); if(!c) return;
   const d=document.createElement('div'); d.className='logline';
@@ -109,7 +110,7 @@ async function liveAttack(){
   document.getElementById('log').innerHTML=''; document.getElementById('report').innerHTML='';
   const b=document.getElementById('status-badge'); b.textContent='LIVE ATTACK'; b.className='badge badge-high';
   logTo('log','Launching real SQL-injection against DVWA (http://localhost:8082) ...');
-  let d; try{ d=await (await fetch('/api/live_dvwa')).json(); }
+  let d; try{ d=await (await fetch(API_BASE+'/api/live_dvwa')).json(); }
   catch(e){ b.textContent='RUNS LOCALLY'; b.className='badge badge-high';
     logTo('log','The live attack fires from your local install against DVWA on :8082. See the captured proof in the DEMO tab.'); return; }
   const rep=document.getElementById('report'); rep.innerHTML=''; renderLiveEvidence(d,'log',rep);
