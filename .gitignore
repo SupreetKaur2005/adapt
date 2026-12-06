@@ -27,3 +27,4 @@ data/audit/*
 !data/csim_registry/.gitkeep
 !data/sample_exploits/.gitkeep
 !data/audit/.gitkeep
+.vercel
