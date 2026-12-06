@@ -1,683 +1,240 @@
-/**
- * A.D.A.P.T. // Front-End Orchestration & Visual Engine
- */
-
-let pollTimer = null;
-let polling = false;
-let stopwatchInterval = null;
-let simulationStartTime = null;
-let currentSimId = null;
-let currentRounds = 3;
-let resultsChartInstance = null;
-let displayedLogs = 0;
-let backendLive = true;
-
-// ==========================================
-// 1. STATIC BACKGROUND (drawn once, not animated)
-//    The old version repainted a full-screen canvas every frame, which fought
-//    the local LLM for the GPU and made the whole page lag during a run.
-// ==========================================
-class NanoTextureEngine {
-    constructor(canvasId) {
-        this.canvas = document.getElementById(canvasId);
-        if (!this.canvas) return;
-        this.ctx = this.canvas.getContext('2d');
-        // Cap DPR: a full-screen canvas at 2x+ is needlessly expensive.
-        this.dpr = Math.min(window.devicePixelRatio || 1, 1.25);
-        this.blocks = [];
-        this.init();
+/* A.D.A.P.T. product site — self-contained */
+// ---------- particle dispersion (landing only) ----------
+let particlesOn=false,pRAF=null;
+function initParticles(){
+  const c=document.getElementById('particles'); if(!c) return;
+  const ctx=c.getContext('2d');
+  const dpr=Math.min(window.devicePixelRatio||1,1.25);
+  let W,H,parts=[];
+  function resize(){ W=c.width=innerWidth*dpr; H=c.height=innerHeight*dpr; c.style.width=innerWidth+'px'; c.style.height=innerHeight+'px'; }
+  resize(); addEventListener('resize',resize);
+  const N=110, cx=()=>W/2, cy=()=>H*0.42;
+  for(let i=0;i<N;i++){ const a=Math.random()*Math.PI*2, sp=(Math.random()*2+0.4)*dpr;
+    parts.push({x:cx(),y:cy(),vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,r:(Math.random()*1.6+0.6)*dpr}); }
+  function step(){
+    if(!particlesOn){ pRAF=null; return; }
+    ctx.clearRect(0,0,W,H);
+    for(const p of parts){
+      p.x+=p.vx; p.y+=p.vy; p.vx*=0.995; p.vy*=0.995;
+      p.vx+=(cx()-p.x)*0.00004; p.vy+=(cy()-p.y)*0.00004;
+      if(p.x<0||p.x>W) p.vx*=-1; if(p.y<0||p.y>H) p.vy*=-1;
     }
-
-    init() {
-        this.resize();
-        // Redraw once on resize only (debounced) — never on a rAF loop.
-        let t = null;
-        window.addEventListener('resize', () => {
-            clearTimeout(t);
-            t = setTimeout(() => { this.resize(); this.draw(); }, 200);
-        });
-        this.generateLattice();
-        this.draw();
-    }
-
-    resize() {
-        this.width = window.innerWidth;
-        this.height = window.innerHeight;
-        this.canvas.width = this.width * this.dpr;
-        this.canvas.height = this.height * this.dpr;
-        this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    }
-
-    generateLattice() {
-        this.blocks = [];
-        const cols = 8, rows = 5, cellW = 180, cellH = 140;
-        for (let r = 0; r < rows; r++) {
-            for (let c = 0; c < cols; c++) {
-                if (Math.random() > 0.35) {
-                    this.blocks.push({
-                        baseX: c * cellW + (c % 2 === 0 ? 20 : 60),
-                        baseY: r * cellH + 30,
-                        w: cellW * (0.45 + Math.random() * 0.45),
-                        h: cellH * (0.4 + Math.random() * 0.4),
-                        hasVias: Math.random() > 0.5
-                    });
-                }
-            }
-        }
-    }
-
-    draw() {
-        const ctx = this.ctx;
-        if (!ctx) return;
-        ctx.clearRect(0, 0, this.width, this.height);
-        ctx.fillStyle = '#08090B';
-        ctx.fillRect(0, 0, this.width, this.height);
-
-        const gridSize = 40;
-        ctx.strokeStyle = 'rgba(255,255,255,0.022)';
-        ctx.lineWidth = 0.5;
-        ctx.beginPath();
-        for (let x = 0; x < this.width; x += gridSize) { ctx.moveTo(x, 0); ctx.lineTo(x, this.height); }
-        for (let y = 0; y < this.height; y += gridSize) { ctx.moveTo(0, y); ctx.lineTo(this.width, y); }
-        ctx.stroke();
-
-        for (const b of this.blocks) {
-            ctx.fillStyle = 'rgba(17,19,23,0.7)';
-            ctx.fillRect(b.baseX, b.baseY, b.w, b.h);
-            ctx.strokeStyle = 'rgba(255,255,255,0.05)';
-            ctx.lineWidth = 1;
-            ctx.strokeRect(b.baseX, b.baseY, b.w, b.h);
-            ctx.strokeStyle = 'rgba(255,255,255,0.02)';
-            ctx.beginPath();
-            ctx.moveTo(b.baseX + 10, b.baseY + b.h / 2);
-            ctx.lineTo(b.baseX + b.w - 10, b.baseY + b.h / 2);
-            ctx.stroke();
-            if (b.hasVias && b.w > 60) {
-                ctx.fillStyle = 'rgba(255,255,255,0.08)';
-                ctx.fillRect(b.baseX + 8, b.baseY + 8, 4, 4);
-                ctx.fillRect(b.baseX + b.w - 12, b.baseY + 8, 4, 4);
-                ctx.fillRect(b.baseX + 8, b.baseY + b.h - 12, 4, 4);
-                ctx.fillRect(b.baseX + b.w - 12, b.baseY + b.h - 12, 4, 4);
-            }
-        }
-
-        ctx.strokeStyle = 'rgba(255,255,255,0.04)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let i = 0; i < 6; i++) {
-            const startY = 120 + i * 160;
-            ctx.moveTo(0, startY);
-            ctx.lineTo(this.width * 0.35, startY);
-            ctx.lineTo(this.width * 0.42, startY + 40);
-            ctx.lineTo(this.width * 0.75, startY + 40);
-            ctx.lineTo(this.width * 0.82, startY);
-            ctx.lineTo(this.width, startY);
-        }
-        ctx.stroke();
-
-        ctx.fillStyle = 'rgba(255,255,255,0.15)';
-        ctx.font = '9px "IBM Plex Mono", monospace';
-        const fids = [
-            { x: 40, y: 40, label: 'FINFET [STRATUM_01]' },
-            { x: this.width - 180, y: 40, label: 'SUB-MICRON 0.7nm' },
-            { x: 40, y: this.height - 40, label: 'LATTICE 0x8F' },
-            { x: this.width - 180, y: this.height - 40, label: 'INTERCONNECT: NOMINAL' }
-        ];
-        for (const f of fids) ctx.fillText('+ ' + f.label, f.x, f.y);
-    }
+    for(let i=0;i<parts.length;i++){ for(let j=i+1;j<parts.length;j++){
+      const a=parts[i],b=parts[j],dx=a.x-b.x,dy=a.y-b.y,d=Math.hypot(dx,dy);
+      if(d<120*dpr){ ctx.strokeStyle='rgba(67,137,232,'+(0.10*(1-d/(120*dpr)))+')'; ctx.lineWidth=dpr*0.6;
+        ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke(); } } }
+    for(const p of parts){ ctx.fillStyle='rgba(200,215,240,0.55)'; ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,7); ctx.fill(); }
+    pRAF=requestAnimationFrame(step);
+  }
+  window.__startParticles=()=>{ if(!particlesOn){ particlesOn=true; if(!pRAF) step(); } };
+  window.__stopParticles=()=>{ particlesOn=false; };
+  window.__startParticles();
 }
 
-window.addEventListener('DOMContentLoaded', () => { new NanoTextureEngine('nano-substrate'); });
-
-// ==========================================
-// VIEW SWITCHER
-// ==========================================
-function setAppView(view) {
-    const landing = document.getElementById('landing-section');
-    const rangeConsole = document.getElementById('console-section');
-    const btnOverview = document.getElementById('btn-view-overview');
-    const btnConsole = document.getElementById('btn-view-console');
-    const btnDemo = document.getElementById('btn-view-demo');
-    [btnOverview, btnConsole, btnDemo].forEach(b => b && b.classList.remove('active'));
-
-    if (view === 'console') {
-        landing.classList.add('hidden');
-        rangeConsole.classList.remove('hidden');
-        btnConsole && btnConsole.classList.add('active');
-    } else {
-        landing.classList.remove('hidden');
-        rangeConsole.classList.add('hidden');
-        btnOverview && btnOverview.classList.add('active');
-    }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+function showView(name){
+  ['landing','use','demo'].forEach(v=>{ const el=document.getElementById('view-'+v); if(el) el.classList.toggle('hidden', v!==name); });
+  document.getElementById('nav-home').classList.toggle('active', name==='landing');
+  document.getElementById('nav-use').classList.toggle('active', name==='use');
+  document.getElementById('nav-demo').classList.toggle('active', name==='demo');
+  const pc=document.getElementById('particles'); if(pc) pc.style.opacity = name==='landing' ? '1':'0.12';
+  if(name==='landing'){ window.__startParticles&&window.__startParticles(); } else { window.__stopParticles&&window.__stopParticles(); }
+  scrollTo({top:0,behavior:'smooth'});
 }
 
-function scrollToElement(id) {
-    const el = document.getElementById(id);
-    if (el) el.scrollIntoView({ behavior: 'smooth' });
+let activeTab='git', currentSimId=null, pollTimer=null, polling=false, timer=null, startTs=null, chartUse=null, chartDemo=null, shownLogs=0;
+function switchTab(t){ activeTab=t;
+  document.getElementById('tab-git-btn').classList.toggle('active',t==='git');
+  document.getElementById('tab-zip-btn').classList.toggle('active',t==='zip');
+  document.getElementById('tab-git').classList.toggle('active',t==='git');
+  document.getElementById('tab-zip').classList.toggle('active',t==='zip');
+}
+function updateFileLabel(i){ const l=document.getElementById('file-label'); if(i.files&&i.files[0]) l.textContent='SELECTED: '+i.files[0].name; }
+function updateRounds(v){ document.getElementById('rounds-val').textContent=v; }
+
+function submitRun(){
+  const rounds=parseInt(document.getElementById('n-rounds').value||3,10);
+  let fetchP;
+  if(activeTab==='git'){
+    const url=document.getElementById('git-url').value.trim();
+    if(!url){ alert('Enter a Git repository URL'); return; }
+    const fd=new FormData(); fd.append('repo_url',url); fd.append('n_rounds',rounds);
+    fetchP=fetch('/api/submit_git',{method:'POST',body:fd});
+  } else {
+    const fi=document.getElementById('zip-file');
+    if(!fi.files||!fi.files[0]){ alert('Select a ZIP archive'); return; }
+    const fd=new FormData(); fd.append('file',fi.files[0]); fd.append('n_rounds',rounds);
+    fetchP=fetch('/api/submit_zip',{method:'POST',body:fd});
+  }
+  startEpisode(fetchP);
+}
+function startEpisode(fetchP){
+  document.getElementById('use-input').classList.add('hidden');
+  document.getElementById('use-dash').classList.remove('hidden');
+  document.getElementById('log').innerHTML=''; document.getElementById('report').innerHTML='';
+  const b=document.getElementById('status-badge'); b.textContent='EXECUTING'; b.className='badge badge-high';
+  startTs=Date.now(); if(timer) clearInterval(timer);
+  timer=setInterval(()=>{ const s=Math.floor((Date.now()-startTs)/1000);
+    document.getElementById('elapsed').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0'); },1000);
+  shownLogs=0;
+  fetchP.then(r=>r.json()).then(d=>{ currentSimId=d.sim_id; poll(); })
+    .catch(()=>{ stopTimer(); const bb=document.getElementById('status-badge'); bb.textContent='RUNS LOCALLY'; bb.className='badge badge-high';
+      logTo('log','This hosted preview can’t reach a live engine. Start the local backend (uvicorn ui.app:app) with Docker + the models running, then launch from there. The DEMO tab shows a full finished report with no setup.'); });
+}
+function poll(){ polling=true;
+  const tick=async()=>{ if(!polling||!currentSimId) return;
+    try{ const r=await fetch('/api/status/'+currentSimId); if(r.ok){ const d=await r.json();
+      (d.logs||[]).slice(shownLogs).forEach(l=>logTo('log',l)); shownLogs=(d.logs||[]).length;
+      if(d.status==='completed'||d.status==='error'){ polling=false; stopTimer();
+        const b=document.getElementById('status-badge');
+        if(d.status==='completed'){ b.textContent='EPISODE ARBITRATED'; b.className='badge badge-success';
+          if(d.result) renderFullReport(d.result,{reportEl:'report',chartEl:'chart'}, (d.result||{}).live_attack||null); }
+        else { b.textContent='ENGINE FAULT'; b.className='badge badge-critical'; }
+        return; } } }catch(e){}
+    if(polling) pollTimer=setTimeout(tick,1300); };
+  tick();
+}
+function stopTimer(){ polling=false; if(pollTimer)clearTimeout(pollTimer); if(timer){clearInterval(timer);timer=null;} }
+function resetUse(){ stopTimer(); currentSimId=null;
+  document.getElementById('use-dash').classList.add('hidden'); document.getElementById('use-input').classList.remove('hidden'); }
+function downloadReport(){ if(currentSimId) location.href='/api/download_report/'+currentSimId; else alert('No completed run to export — this preview runs on your local install.'); }
+
+function logTo(elId,text){ const c=document.getElementById(elId); if(!c) return;
+  const d=document.createElement('div'); d.className='logline';
+  const hl=/PASS|BLOCK|PIVOT|EXPLOITED|DEFENDED|White Team|objective|completed/i.test(text);
+  d.innerHTML='<span class="'+(hl?'hl':'')+'">'+esc(text)+'</span>'; c.appendChild(d); c.scrollTop=c.scrollHeight; }
+
+async function liveAttack(){
+  document.getElementById('use-input').classList.add('hidden');
+  document.getElementById('use-dash').classList.remove('hidden');
+  document.getElementById('log').innerHTML=''; document.getElementById('report').innerHTML='';
+  const b=document.getElementById('status-badge'); b.textContent='LIVE ATTACK'; b.className='badge badge-high';
+  logTo('log','Launching real SQL-injection against DVWA (http://localhost:8082) ...');
+  let d; try{ d=await (await fetch('/api/live_dvwa')).json(); }
+  catch(e){ b.textContent='RUNS LOCALLY'; b.className='badge badge-high';
+    logTo('log','The live attack fires from your local install against DVWA on :8082. See the captured proof in the DEMO tab.'); return; }
+  const rep=document.getElementById('report'); rep.innerHTML=''; renderLiveEvidence(d,'log',rep);
+  if(!d.error){ drawChart('chart', null, d, 'chartUse');
+    b.textContent=(d.exploited&&d.defended_by_secure_mode)?'EXPLOITED → DEFENDED':'LIVE ATTACK COMPLETE'; b.className='badge badge-success'; }
+}
+function renderLiveEvidence(d,logId,reportEl){
+  if(!d) return;
+  if(d.error){ logTo(logId,'Live attack unavailable: '+d.error); return; }
+  logTo(logId,'Payload: '+d.payload);
+  logTo(logId,'Baseline (id=1): '+d.baseline_rows+' record(s)');
+  logTo(logId,'Attack: '+d.attack_rows+' record(s) -> '+(d.exploited?'EXPLOITED':'not exploited'));
+  logTo(logId,'Secure-mode re-test: '+d.secure_mode_rows+' record(s) -> '+(d.defended_by_secure_mode?'DEFENDED':'still vulnerable'));
+  const html='<div class="teampanel red"><h4><span class="team-dot" style="background:var(--red)"></span>Live exploit &mdash; real HTTP traffic vs DVWA</h4>'+
+    '<table class="rpt"><tr><th>Request</th><th>Records returned</th><th>Verdict</th></tr>'+
+    '<tr><td>Normal (id=1)</td><td>'+d.baseline_rows+'</td><td>baseline</td></tr>'+
+    '<tr><td>Injection <code>'+esc(d.payload)+'</code></td><td>'+d.attack_rows+'</td><td><span class="badge '+(d.exploited?'badge-critical':'badge-success')+'">'+(d.exploited?'EXPLOITED':'safe')+'</span></td></tr>'+
+    '<tr><td>Same payload, secured (prepared statement)</td><td>'+d.secure_mode_rows+'</td><td><span class="badge '+(d.defended_by_secure_mode?'badge-success':'badge-critical')+'">'+(d.defended_by_secure_mode?'DEFENDED':'vulnerable')+'</span></td></tr>'+
+    '</table></div>';
+  reportEl.insertAdjacentHTML('afterbegin',html);
 }
 
-// ==========================================
-// INTERACTIVE ARCHITECTURE DIAGRAM
-// ==========================================
-const ARCH_NODES = {
-    ingest: { title: "01 // Target Code Analysis (AST / CFG / DFG / PDG)", phase: "STAGE 01 // STATIC & SEMANTIC ANALYSIS", desc: "Aggregates source code from the target repository or uploaded archive and builds AST, CFG, DFG and PDG graph representations to isolate control paths and data-flow vulnerabilities.", inputs: "Raw source files, Git URI, or ZIP archive", outputs: "Graph Bundle { ast, cfg, dfg, pdg, source_code }", pathId: "path-1" },
-    router: { title: "02 // TOPAZ Dynamic Model Router", phase: "STAGE 02 // CUV COST-UTILITY OPTIMIZATION", desc: "Scores candidate local models against the subtask and ATT&CK technique via CUV = (P(success) × Stealth) / (Cost × Time), warm-started from CSIM memory.", inputs: "Subtask, mapped MITRE technique, CSIM history", outputs: "Selected ModelHandle (tier + model via Ollama)", pathId: "path-2" },
-    red: { title: "03 // Red Team Offensive Agent", phase: "STAGE 03 // ADVERSARIAL EXPLOITATION", desc: "Generates candidate exploits from the code graphs; mutates payloads with Atomic Red Team seeds after a PIVOT.", inputs: "Program graphs, technique ID, model handle", outputs: "Candidate ExploitAttempt", pathId: "path-3" },
-    roe: { title: "04 // Rules-of-Engagement (RoE) Contract Gate", phase: "STAGE 04 // SAFETY ENFORCEMENT", desc: "The single gatekeeper check(action, contract). Enforces immutable FrozenConstraints (prohibited subnets, time, banned tools). Violations BLOCK and are written to the audit log.", inputs: "Proposed action, active RoEContract K_t", outputs: "EnforcementResult (allowed, reason)", pathId: "path-4" },
-    sandbox: { title: "05 // Isolated Target Sandbox", phase: "STAGE 05 // SEALED EXECUTION", desc: "Hosts the target application in an isolated Docker/Mininet network with iptables egress drop so traffic cannot escape to the host.", inputs: "Validated exploit actions, target interfaces", outputs: "Target runtime reactions", pathId: "path-5" },
-    telemetry: { title: "06 // Live Kernel Observability (eBPF + Sysmon)", phase: "STAGE 06 // TELEMETRY PROBES", desc: "eBPF probes intercept socket connects and process spawns; Sysmon-for-Linux captures event logs, streamed to Blue Team ingestion.", inputs: "Kernel socket/syscall events", outputs: "Stream of TelemetryEvent models", pathId: "path-6" },
-    blue: { title: "07 // Blue Team Defensive Agent", phase: "STAGE 07 // DEFENSIVE SYNTHESIS", desc: "Consumes the Red payload, telemetry and code graphs to synthesize a unified-diff patch plus YARA and Snort detection rules.", inputs: "Red payload, telemetry, code graph", outputs: "Patch (file, diff, description), YARA + Snort rules", pathId: "path-7" },
-    triage: { title: "08 // Triage Gateway Arbitration", phase: "STAGE 08 // ARBITRATION", desc: "Arbitrates each round: PASS (breach verified & patched), BLOCK (RoE violated or defence held), or PIVOT (retry with mutation).", inputs: "Red outcome, Blue outcome, RoE criteria", outputs: "TriageOutcome (PASS | BLOCK | PIVOT)", pathId: "path-8" },
-    csim: { title: "09 // CSIM Episodic Memory", phase: "STAGE 09 // VECTOR LEARNING", desc: "On PASS, the exploit/patch pair is vectorized into the CSIM registry so task_estimator can warm-start future routing.", inputs: "Verified exploit/patch pair", outputs: "Persistent vector registry entry", pathId: "path-9" }
-};
-let autoTraceInterval = null;
-let currentArchStepIdx = 0;
-const ARCH_STEP_KEYS = ['ingest', 'router', 'red', 'roe', 'sandbox', 'telemetry', 'blue', 'triage', 'csim'];
-
-function selectArchNode(nodeKey) {
-    const data = ARCH_NODES[nodeKey];
-    if (!data) return;
-    document.querySelectorAll('.svg-node-group').forEach(el => el.classList.remove('active'));
-    const tn = document.getElementById('node-' + nodeKey); if (tn) tn.classList.add('active');
-    document.querySelectorAll('.step-chip').forEach(el => el.classList.remove('active'));
-    const tc = document.getElementById('chip-' + nodeKey); if (tc) tc.classList.add('active');
-    document.querySelectorAll('.svg-flow-path').forEach(el => el.classList.remove('active'));
-    if (data.pathId) { const pe = document.getElementById(data.pathId); if (pe) pe.classList.add('active'); }
-    const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
-    set('inspector-title', data.title); set('inspector-phase', data.phase); set('inspector-desc', data.desc);
-    set('inspector-inputs', data.inputs); set('inspector-outputs', data.outputs);
-    currentArchStepIdx = ARCH_STEP_KEYS.indexOf(nodeKey);
+function openDemo(){ showView('demo'); loadDemo(); }
+async function loadDemo(){
+  const badge=document.getElementById('demo-badge'); badge.textContent='LOADING…'; badge.className='badge badge-high';
+  document.getElementById('demo-log').innerHTML=''; document.getElementById('demo-report').innerHTML='';
+  let snap=null;
+  for(const u of ['/static/demo_report.json','/api/demo','demo_report.json']){
+    try{ const r=await fetch(u); if(r.ok){ snap=await r.json(); break; } }catch(e){}
+  }
+  if(!snap||!snap.result){ badge.textContent='NO DEMO CAPTURED'; badge.className='badge badge-critical';
+    logTo('demo-log','No captured demo found. Run one episode locally and save it as the demo.'); return; }
+  const result=snap.result, logs=snap.logs||[];
+  logTo('demo-log','Captured run · '+result.elapsed_time+'s · '+((result.token_usage||{}).total_tokens||0)+' tokens');
+  let i=0; const step=()=>{ if(i<logs.length){ logTo('demo-log',logs[i]); i++; setTimeout(step,120); }
+    else{ badge.textContent='EPISODE ARBITRATED'; badge.className='badge badge-success';
+      renderFullReport(result,{reportEl:'demo-report',chartEl:'demo-chart'}, snap.live_attack||result.live_attack||null); } };
+  step();
 }
 
-function toggleAutoTrace() {
-    const btn = document.getElementById('btn-autotrace');
-    const textSpan = document.getElementById('autotrace-text');
-    if (autoTraceInterval) {
-        clearInterval(autoTraceInterval); autoTraceInterval = null;
-        if (textSpan) textSpan.textContent = 'AUTO-TRACE FLOW';
-        if (btn) btn.innerHTML = '<span>AUTO-TRACE FLOW</span> ▶';
-    } else {
-        if (textSpan) textSpan.textContent = 'PAUSE TRACE';
-        if (btn) btn.innerHTML = '<span>PAUSE TRACE</span> ⏸';
-        autoTraceInterval = setInterval(() => {
-            currentArchStepIdx = (currentArchStepIdx + 1) % ARCH_STEP_KEYS.length;
-            selectArchNode(ARCH_STEP_KEYS[currentArchStepIdx]);
-        }, 3200);
-    }
+function renderFullReport(r, els, liveData){
+  const rep=document.getElementById(els.reportEl); if(!rep) return;
+  const u=r.token_usage||{};
+  let h='';
+  h+='<div class="statrow">'+
+     stat('SIM SCORE',(r.score||0)+'%')+
+     stat('ROUNDS',r.techniques_tested||0)+
+     stat('PASSED CYCLES',r.passed||0)+
+     stat('WALL-CLOCK',(r.elapsed_time||0)+'s')+
+     stat('TOKENS',(u.total_tokens||0).toLocaleString())+
+     '</div>';
+  const perModel=Object.entries(u.per_model||{}).map(([m,s])=>'<span class="pill">'+esc(m)+' ('+(s.calls||0)+' calls &middot; '+(((s.prompt_tokens||0)+(s.eval_tokens||0)).toLocaleString())+' tok)</span>').join(' ');
+  h+='<p style="color:var(--text2);margin:.3rem 0 .4rem"><span class="pill">TARGET: '+esc(r.target_stack||'?')+'</span> <span class="pill">OBJECTIVE: '+esc(r.objective||'')+'</span>'+(perModel?' '+perModel:'')+'</p>';
+  h+='<p style="color:var(--muted);font-size:.78rem;margin:0 0 1rem">White Team (Argus) scores every round &mdash; <span style="color:var(--green)">PASS</span>: Red breached and Blue patched (pair saved to memory) &middot; <span style="color:var(--white)">BLOCK</span>: an action broke the Rules of Engagement, so the sandbox was reverted and the route penalised &middot; <span style="color:var(--amber)">PIVOT</span>: Blue held off the attack, so Red was rerouted to a new objective.</p>';
+  const hist=r.history||[];
+  // RED
+  h+='<div class="teampanel red"><h4><span class="team-dot" style="background:var(--red)"></span>Red Team &mdash; offense</h4>';
+  if(liveData && !liveData.error){
+    h+='<p style="color:var(--text2)"><span class="badge badge-success">VERIFIED LIVE</span> Real SQL-injection against the running target:</p>'+
+       '<table class="rpt"><tr><th>Request</th><th>Records</th><th>Verdict</th></tr>'+
+       '<tr><td>Normal (id=1)</td><td>'+liveData.baseline_rows+'</td><td>baseline</td></tr>'+
+       '<tr><td>Injection <code>'+esc(liveData.payload)+'</code></td><td>'+liveData.attack_rows+'</td><td><span class="badge badge-critical">'+(liveData.exploited?'EXPLOITED':'safe')+'</span></td></tr></table>';
+  }
+  hist.forEach(x=>{ const rd=x.red||{};
+    h+='<div style="margin:.6rem 0"><strong>Round '+x.round+'</strong> &middot; '+esc(rd.technique_id||'')+' '+esc(rd.technique||'')+(rd.model?' &middot; <span class="pill">'+esc(rd.model)+'</span>':'');
+    if(rd.payload) h+='<pre class="code">'+esc(rd.payload)+'</pre>'; h+='</div>'; });
+  h+='</div>';
+  // BLUE
+  h+='<div class="teampanel blue"><h4><span class="team-dot" style="background:var(--blue)"></span>Blue Team &mdash; defense</h4>';
+  if(liveData && !liveData.error){
+    h+='<p style="color:var(--text2)"><span class="badge badge-success">VERIFIED LIVE</span> Same payload re-tested against the secured target: '+liveData.secure_mode_rows+' records &rarr; <span class="badge '+(liveData.defended_by_secure_mode?'badge-success':'badge-critical')+'">'+(liveData.defended_by_secure_mode?'DEFENDED':'vulnerable')+'</span></p>';
+  }
+  h+='<p style="color:var(--muted);font-size:.82rem">Patches and detection rules below are auto-generated proposals from the local model &mdash; review before shipping.</p>';
+  hist.forEach(x=>{ const bl=x.blue||{}; if(!bl) return;
+    h+='<div style="margin:.6rem 0"><strong>Round '+x.round+'</strong> &middot; patch: '+esc(bl.patch_file||'—')+(bl.verification_detail?' &middot; <span class="pill blue-b">'+esc(bl.verification_detail)+'</span>':'')+'';
+    if(bl.patch_diff) h+=diffBlock(bl.patch_diff);
+    if(bl.yara) h+='<div class="sec-tag" style="margin-top:.5rem">YARA SIGNATURE</div><pre class="code">'+esc(bl.yara)+'</pre>';
+    if(bl.snort) h+='<div class="sec-tag">SNORT / SURICATA RULE</div><pre class="code">'+esc(bl.snort)+'</pre>';
+    h+='</div>'; });
+  h+='</div>';
+  // WHITE
+  h+='<div class="teampanel white"><h4><span class="team-dot" style="background:var(--white)"></span>White Team &mdash; oversight</h4>'+
+     '<p style="color:var(--text2)">Rules-of-Engagement contract active &middot; objective governed &middot; every round arbitrated with an audit log.</p>'+
+     '<table class="rpt"><tr><th>Round</th><th>Verdict</th><th>Reason</th></tr>';
+  hist.forEach(x=>{ const v=x.verdict||'PIVOT'; const b=v==='PASS'?'badge-success':(v==='BLOCK'?'badge-critical':'badge-high');
+    h+='<tr><td>'+x.round+'</td><td><span class="badge '+b+'">'+v+'</span></td><td style="color:var(--text2)">'+esc(x.reason||'')+'</td></tr>'; });
+  h+='</table></div>';
+  // findings
+  const vulns=r.vulnerabilities_found||[];
+  if(vulns.length){ h+='<div class="sec-tag" style="margin-top:1rem">FINDINGS ('+vulns.length+')</div><table class="rpt"><tr><th>Finding</th><th>Location</th><th>CWE</th><th>CVSS</th><th>Status</th></tr>';
+    vulns.forEach(v=>{ h+='<tr><td>'+esc(v.type)+'</td><td>'+esc(v.path||'')+'</td><td>'+esc(v.cwe_id||'')+'</td><td>'+(v.cvss_score||'')+'</td><td>'+(v.confirmed?'<span class="badge badge-critical">confirmed</span>':'<span class="badge badge-high">static hint</span>')+'</td></tr>'; });
+    h+='</table>'; }
+  rep.innerHTML=h;
+  drawChart(els.chartEl, r, liveData, els.chartEl==='demo-chart'?'chartDemo':'chartUse');
 }
 
-// ==========================================
-// TABS & INGESTION
-// ==========================================
-function switchTab(tabId) {
-    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-    document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
-    const ab = document.querySelector(`.tab-btn[onclick="switchTab('${tabId}')"]`);
-    if (ab) ab.classList.add('active');
-    const ap = document.getElementById('tab-' + tabId);
-    if (ap) ap.classList.add('active');
+function stat(k,v){ return '<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+'</div></div>'; }
+function diffBlock(diff){ let o='<pre class="code">'; (diff||'').split('\n').forEach(l=>{
+  const c=l.startsWith('+')&&!l.startsWith('+++')?'diff-add':(l.startsWith('-')&&!l.startsWith('---')?'diff-del':'');
+  o+='<span class="'+c+'">'+esc(l)+'</span>\n'; }); return o+'</pre>'; }
+function drawChart(id,r,liveData,store){ const el=document.getElementById(id); if(!el||typeof Chart==='undefined') return;
+  if(store==='chartDemo'&&chartDemo)chartDemo.destroy(); if(store==='chartUse'&&chartUse)chartUse.destroy();
+  const mono="'IBM Plex Mono',monospace"; let cfg;
+  if(liveData && !liveData.error){
+    // most useful view: the real SQLi before/after — how many records the query returned
+    cfg={type:'bar',
+      data:{labels:['Normal (id=1)','Injection','Secured'],
+        datasets:[{data:[liveData.baseline_rows,liveData.attack_rows,liveData.secure_mode_rows],
+          backgroundColor:['#5F656F','#E34D52','#48B982'],borderWidth:0,borderRadius:5,maxBarThickness:90}]},
+      options:{responsive:true,maintainAspectRatio:false,
+        plugins:{legend:{display:false},
+          title:{display:true,text:'Live SQLi — records the query returned',color:'#9aa1ab',font:{family:mono,size:10}},
+          tooltip:{callbacks:{label:function(c){return c.parsed.y+' record(s)';}}}},
+        scales:{x:{ticks:{color:'#9aa1ab',font:{family:mono,size:10}},grid:{display:false}},
+          y:{beginAtZero:true,ticks:{color:'#5F656F',precision:0,stepSize:1},grid:{color:'rgba(255,255,255,.06)'},
+            title:{display:true,text:'records returned',color:'#5F656F',font:{family:mono,size:9}}}}}};
+  } else {
+    const data=[(r&&r.passed)||0,(r&&r.blocked)||0,(r&&r.pivoted)||0]; if(data.every(function(x){return !x;})) data[2]=1;
+    cfg={type:'doughnut',
+      data:{labels:['Breached & patched (PASS)','Blocked by RoE / White (BLOCK)','Blue defended, Red rerouted (PIVOT)'],datasets:[{data,backgroundColor:['#48B982','#D5D6D3','#C7923E'],borderWidth:0}]},
+      options:{responsive:true,maintainAspectRatio:false,cutout:'72%',plugins:{legend:{position:'bottom',labels:{color:'#9aa1ab',boxWidth:10,padding:14,font:{family:mono,size:10}}}}}};
+  }
+  const ch=new Chart(el.getContext('2d'),cfg);
+  if(store==='chartDemo')chartDemo=ch; else chartUse=ch;
 }
+function esc(s){ if(s===0)return'0'; if(!s)return''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;'); }
 
-function updateFileLabel(input) {
-    const label = document.getElementById('file-label');
-    if (input.files && input.files.length > 0) {
-        label.innerHTML = `<span style="color: var(--text-primary); font-weight: 600;">SELECTED: ${escapeHtml(input.files[0].name.toUpperCase())}</span><span class="sub-text">[READY FOR SANDBOX ISOLATION & AGGREGATION]</span>`;
-    }
-}
-
-function updateTimeEstimate(val) {
-    const rounds = Math.max(parseInt(val, 10) || 1, 1);
-    const minSec = Math.max(rounds * 10, 5);
-    const maxSec = Math.max(rounds * 16, 15);
-    const html = `EST. RUNTIME: <strong>~${minSec}–${maxSec}s</strong> (${rounds > 1 ? '~10-15s/round' : 'single round'})`;
-    const g = document.getElementById('time-est-git'); if (g) g.innerHTML = html;
-    const z = document.getElementById('time-est-zip'); if (z) z.innerHTML = html;
-}
-
-// ==========================================
-// SUBMISSION
-// ==========================================
-async function submitGit() {
-    const url = document.getElementById('git-url').value.trim();
-    if (!url) { alert('Please specify a valid Git repository URI'); return; }
-    currentRounds = parseInt(document.getElementById('n-rounds-git').value || 3, 10);
-    const fd = new FormData();
-    fd.append('repo_url', url);
-    fd.append('n_rounds', currentRounds);
-    startSimulation(fetch('/api/submit_git', { method: 'POST', body: fd }));
-}
-
-async function submitZip() {
-    const fileInput = document.getElementById('zip-file');
-    if (!fileInput.files || !fileInput.files[0]) { alert('Please select or deposit a ZIP archive'); return; }
-    currentRounds = parseInt(document.getElementById('n-rounds-zip').value || 3, 10);
-    const fd = new FormData();
-    fd.append('file', fileInput.files[0]);
-    fd.append('n_rounds', currentRounds);
-    startSimulation(fetch('/api/submit_zip', { method: 'POST', body: fd }));
-}
-
-async function startSimulation(fetchPromise) {
-    setAppView('console');
-    document.getElementById('input-section').classList.add('hidden');
-    document.getElementById('dashboard-section').classList.remove('hidden');
-    document.getElementById('loading-bar-container').classList.remove('hidden');
-    document.getElementById('log-output').innerHTML = '';
-    document.getElementById('vuln-section').classList.add('hidden');
-    document.getElementById('remediation-section').classList.add('hidden');
-    document.getElementById('round-history-section').classList.add('hidden');
-
-    const statusBadge = document.getElementById('sim-status-badge');
-    statusBadge.textContent = 'EXECUTING EPISODE';
-    statusBadge.className = 'badge badge-high';
-
-    simulationStartTime = Date.now();
-    const estSec = Math.max(currentRounds * 14, 15);
-    const estElem = document.getElementById('est-total-time');
-    if (estElem) estElem.textContent = `~${estSec}s`;
-
-    if (stopwatchInterval) clearInterval(stopwatchInterval);
-    const timerElem = document.getElementById('elapsed-timer');
-    if (timerElem) timerElem.textContent = '00:00';
-    stopwatchInterval = setInterval(() => {
-        const totalSec = Math.floor((Date.now() - simulationStartTime) / 1000);
-        const mins = Math.floor(totalSec / 60).toString().padStart(2, '0');
-        const secs = (totalSec % 60).toString().padStart(2, '0');
-        if (timerElem) timerElem.textContent = `${mins}:${secs}`;
-    }, 1000);
-
-    displayedLogs = 0;
-    try {
-        const res = await fetchPromise;
-        const data = await res.json();
-        currentSimId = data.sim_id;
-        startPolling();
-    } catch (err) {
-        console.error('Simulation invocation error:', err);
-        stopTimers();
-        document.getElementById('loading-bar-container').classList.add('hidden');
-        const badge = document.getElementById('sim-status-badge');
-        badge.textContent = 'BACKEND OFFLINE';
-        badge.className = 'badge badge-critical';
-        appendLog('Could not reach the A.D.A.P.T. backend. Live runs need the local engine running (uvicorn ui.app:app). Use LIVE DEMO to replay a captured run.');
-    }
-}
-
-// ==========================================
-// POLLING (chained setTimeout, no overlap)
-// ==========================================
-function startPolling() {
-    polling = true;
-    const tick = async () => {
-        if (!polling || !currentSimId) return;
-        try {
-            const res = await fetch(`/api/status/${currentSimId}`);
-            if (res.ok) {
-                const data = await res.json();
-                updateTelemetryLogs(data.logs || []);
-                if (data.status === 'completed' || data.status === 'error') {
-                    polling = false;
-                    stopTimers();
-                    document.getElementById('loading-bar-container').classList.add('hidden');
-                    const badge = document.getElementById('sim-status-badge');
-                    if (data.status === 'completed') {
-                        badge.textContent = 'EPISODE ARBITRATED';
-                        badge.className = 'badge badge-success';
-                        if (data.result) displayResults(data.result, { allowSaveDemo: true });
-                    } else {
-                        badge.textContent = 'ENGINE FAULT';
-                        badge.className = 'badge badge-critical';
-                    }
-                    return;
-                }
-            }
-        } catch (err) {
-            console.error('Telemetry polling exception:', err);
-        }
-        if (polling) pollTimer = setTimeout(tick, 1200);
-    };
-    tick();
-}
-
-function stopTimers() {
-    polling = false;
-    if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
-    if (stopwatchInterval) { clearInterval(stopwatchInterval); stopwatchInterval = null; }
-}
-
-function appendLog(text, forceHighlight) {
-    const container = document.getElementById('log-output');
-    const line = document.createElement('div');
-    line.className = 'log-entry';
-    const now = new Date();
-    const timeStr = `${now.getHours().toString().padStart(2,'0')}:${now.getMinutes().toString().padStart(2,'0')}:${now.getSeconds().toString().padStart(2,'0')}.${Math.floor(now.getMilliseconds()/10).toString().padStart(2,'0')}`;
-    const hl = forceHighlight || /PASS|BLOCK|PIVOT|completed|White Team|objective/i.test(text);
-    line.innerHTML = `<span class="log-prefix">[${timeStr}]</span><span class="log-content ${hl ? 'highlight' : ''}">${escapeHtml(text)}</span>`;
-    container.appendChild(line);
-    container.scrollTop = container.scrollHeight;
-}
-
-function updateTelemetryLogs(logs) {
-    for (let i = displayedLogs; i < logs.length; i++) appendLog(logs[i]);
-    displayedLogs = logs.length;
-    const cb = document.getElementById('log-count');
-    if (cb) cb.textContent = `${displayedLogs} EVENTS`;
-}
-
-// ==========================================
-// RESULTS
-// ==========================================
-function displayResults(result, opts) {
-    opts = opts || {};
-    document.getElementById('stat-tested').textContent = result.techniques_tested || 0;
-    document.getElementById('stat-passed').textContent = result.passed || 0;
-    document.getElementById('stat-blocked').textContent = result.blocked || 0;
-
-    const execTime = result.elapsed_time ? Number(result.elapsed_time).toFixed(1)
-        : ((Date.now() - (simulationStartTime || Date.now())) / 1000).toFixed(1);
-    const timeElem = document.getElementById('stat-time');
-    if (timeElem) timeElem.textContent = `${execTime}s`;
-    const timeSub = document.getElementById('stat-time-sub');
-    if (timeSub) {
-        const perRound = (Number(execTime) / Math.max(result.techniques_tested || 1, 1)).toFixed(1);
-        timeSub.textContent = `~${perRound}s / round`;
-    }
-
-    const usage = result.token_usage || {};
-    const tokEl = document.getElementById('stat-tokens');
-    if (tokEl) tokEl.textContent = (usage.total_tokens || 0).toLocaleString();
-
-    // Graph vs chart
-    const cfgImg = document.getElementById('cfg-graph-img');
-    const chartContainer = document.getElementById('chart-container');
-    const vizMeta = document.getElementById('viz-meta');
-    if (result.graph_url) {
-        cfgImg.onerror = () => { cfgImg.classList.add('hidden'); chartContainer.classList.remove('hidden'); vizMeta.textContent = 'ARBITRATION OUTCOME RATIO'; renderOutcomeChart(result.passed || 0, result.blocked || 0, result.pivoted || 0); };
-        cfgImg.src = result.graph_url + (result.graph_url.indexOf('data:') === 0 ? '' : ('?t=' + Date.now()));
-        cfgImg.classList.remove('hidden');
-        chartContainer.classList.add('hidden');
-        vizMeta.textContent = 'CONTROL FLOW GRAPH (AST/CFG)';
-    } else {
-        cfgImg.classList.add('hidden');
-        chartContainer.classList.remove('hidden');
-        vizMeta.textContent = 'ARBITRATION OUTCOME RATIO';
-        renderOutcomeChart(result.passed || 0, result.blocked || 0, result.pivoted || 0);
-    }
-
-    // Vulnerabilities
-    const vulns = result.vulnerabilities_found || [];
-    const vulnSection = document.getElementById('vuln-section');
-    const vulnTableBody = document.getElementById('vuln-table-body');
-    const vulnCounter = document.getElementById('vuln-count-tag');
-    vulnSection.classList.remove('hidden');
-    vulnTableBody.innerHTML = '';
-    const confirmedCount = vulns.filter(v => v.confirmed).length;
-    vulnCounter.textContent = `${vulns.length} FINDINGS · ${confirmedCount} CONFIRMED`;
-    if (vulns.length === 0) {
-        vulnTableBody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:2rem;">No findings. No adversarial attempt succeeded within RoE constraints.</td></tr>`;
-    } else {
-        vulns.forEach(v => {
-            const sev = (v.severity || 'HIGH').toUpperCase();
-            const badgeClass = sev === 'CRITICAL' ? 'badge-critical' : (sev === 'HIGH' ? 'badge-high' : 'badge-medium');
-            const cvss = v.cvss_score ? Number(v.cvss_score).toFixed(1) : '—';
-            const kind = v.confirmed ? '<span class="badge badge-critical">CONFIRMED</span>' : '<span class="badge badge-medium">STATIC HINT</span>';
-            const tr = document.createElement('tr');
-            tr.innerHTML = `
-                <td style="font-family:var(--font-mono);font-weight:500;">${escapeHtml(v.type)} ${kind}</td>
-                <td style="font-family:var(--font-mono);color:var(--text-secondary);font-size:0.78rem;">${escapeHtml(v.path || 'Target')}</td>
-                <td><span class="badge badge-medium">${escapeHtml(v.cwe_id || '—')}</span></td>
-                <td><span class="badge ${badgeClass}">${cvss}</span></td>
-                <td><span class="badge ${badgeClass}">${sev}</span></td>`;
-            vulnTableBody.appendChild(tr);
-        });
-    }
-
-    // Remediations + detection rules
-    const remSection = document.getElementById('remediation-section');
-    const remContainer = document.getElementById('remediation-container');
-    remContainer.innerHTML = '';
-    const remediations = (result.remediations || []).filter(d => (d || '').trim());
-    const snortRules = (result.snort_rules || []).filter(s => (s || '').trim());
-    const yaraRules = [];
-    (result.history || []).forEach(h => { if (h.blue && h.blue.yara) yaraRules.push(h.blue.yara); });
-
-    if (remediations.length || snortRules.length || yaraRules.length) {
-        remSection.classList.remove('hidden');
-        remediations.forEach((diff, idx) => remContainer.appendChild(makeCodeBlock(`PATCH MANIFEST #${idx + 1} — AUTONOMOUS REMEDIATION DIFF`, diff, true)));
-        yaraRules.forEach((y, idx) => remContainer.appendChild(makeCodeBlock(`YARA DETECTION RULE #${idx + 1}`, y, false)));
-        snortRules.forEach((s, idx) => remContainer.appendChild(makeCodeBlock(`SNORT / SURICATA RULE #${idx + 1}`, s, false)));
-    }
-
-    // Round history
-    const history = result.history || [];
-    const histSection = document.getElementById('round-history-section');
-    const histTableBody = document.getElementById('round-table-body');
-    if (history.length) {
-        histSection.classList.remove('hidden');
-        histTableBody.innerHTML = '';
-        history.forEach(h => {
-            const verd = h.verdict || 'PIVOT';
-            const vb = verd === 'PASS' ? 'badge-success' : (verd === 'BLOCK' ? 'badge-critical' : 'badge-high');
-            const redDesc = h.red ? `${h.red.technique_id || ''} ${h.red.technique || ''}${h.red.model ? ' · ' + h.red.model : ''}` : 'Adversarial Scan';
-            const blueDesc = h.blue ? (h.blue.patch_file && h.blue.patch_file !== 'unknown' ? `Patch: ${h.blue.patch_file}` : 'Defensive synthesis') : 'Defensive Analysis';
-            const tr = document.createElement('tr');
-            tr.innerHTML = `
-                <td style="font-family:var(--font-mono);font-weight:600;">ROUND ${h.round}</td>
-                <td style="font-family:var(--font-mono);font-size:0.78rem;">${escapeHtml(redDesc)}</td>
-                <td style="font-family:var(--font-mono);font-size:0.78rem;">${escapeHtml(blueDesc)}</td>
-                <td><span class="badge ${vb}">${verd}</span></td>
-                <td style="color:var(--text-secondary);font-size:0.75rem;">${escapeHtml(h.reason || '')}</td>`;
-            histTableBody.appendChild(tr);
-        });
-    }
-
-    if (opts.allowSaveDemo && backendLive) ensureSaveDemoButton();
-}
-
-function makeCodeBlock(header, body, isDiff) {
-    const block = document.createElement('div');
-    block.className = 'diff-container';
-    let html = `<span class="diff-line-header">// ${escapeHtml(header)}</span>`;
-    (body || '').split('\n').forEach(line => {
-        if (isDiff && line.startsWith('+') && !line.startsWith('+++')) html += `<span class="diff-line-add">${escapeHtml(line)}</span>`;
-        else if (isDiff && line.startsWith('-') && !line.startsWith('---')) html += `<span class="diff-line-del">${escapeHtml(line)}</span>`;
-        else html += `<span>${escapeHtml(line)}</span><br>`;
-    });
-    block.innerHTML = html;
-    return block;
-}
-
-function renderOutcomeChart(passed, blocked, pivoted) {
-    const el = document.getElementById('resultChart');
-    if (!el || typeof Chart === 'undefined') return;
-    const ctx = el.getContext('2d');
-    if (resultsChartInstance) resultsChartInstance.destroy();
-    const data = [passed, blocked, pivoted];
-    if (data.every(v => !v)) data[2] = 1; // avoid an empty doughnut
-    resultsChartInstance = new Chart(ctx, {
-        type: 'doughnut',
-        data: {
-            labels: ['Red Breaches (PASS)', 'Blue Blocks (BLOCK)', 'Pivots (PIVOT)'],
-            datasets: [{ data, backgroundColor: ['#E34D52', '#48B982', '#C7923E'], borderWidth: 0, hoverOffset: 4 }]
-        },
-        options: {
-            responsive: true, maintainAspectRatio: false, cutout: '76%',
-            plugins: { legend: { position: 'bottom', labels: { color: '#969CA4', boxWidth: 10, padding: 15, font: { family: '"IBM Plex Mono", monospace', size: 11 } } } }
-        }
-    });
-}
-
-// ==========================================
-// LIVE DEMO (replay a captured real run)
-// ==========================================
-async function loadDemo() {
-    setAppView('console');
-    document.getElementById('input-section').classList.add('hidden');
-    document.getElementById('dashboard-section').classList.remove('hidden');
-    document.getElementById('log-output').innerHTML = '';
-    document.getElementById('vuln-section').classList.add('hidden');
-    document.getElementById('remediation-section').classList.add('hidden');
-    document.getElementById('round-history-section').classList.add('hidden');
-    document.getElementById('loading-bar-container').classList.remove('hidden');
-    displayedLogs = 0;
-
-    const badge = document.getElementById('sim-status-badge');
-    badge.textContent = 'REPLAYING CAPTURED RUN';
-    badge.className = 'badge badge-high';
-
-    let snapshot = null;
-    for (const url of ['/static/demo_report.json', '/api/demo']) {
-        try {
-            const res = await fetch(url);
-            if (res.ok) { snapshot = await res.json(); break; }
-        } catch (e) { /* try next */ }
-    }
-    document.getElementById('loading-bar-container').classList.add('hidden');
-    if (!snapshot || !snapshot.result) {
-        badge.textContent = 'NO DEMO CAPTURED';
-        badge.className = 'badge badge-critical';
-        appendLog('No captured demo run found. Run one real episode on the local engine, then POST /api/save_demo/<sim_id> and copy data/demo_report.json to ui/static/demo_report.json.');
-        return;
-    }
-
-    const result = snapshot.result;
-    const logs = snapshot.logs || [];
-    appendLog(`Captured run · real wall-clock time ${result.elapsed_time}s · ${(result.token_usage || {}).total_tokens || 0} tokens`, true);
-
-    // Stream the real logs quickly so the demo feels live.
-    let i = 0;
-    const step = () => {
-        if (i < logs.length) {
-            appendLog(logs[i]); i++;
-            setTimeout(step, 180);
-        } else {
-            badge.textContent = 'EPISODE ARBITRATED (DEMO)';
-            badge.className = 'badge badge-success';
-            displayResults(result, { allowSaveDemo: false });
-            if (snapshot.live_attack) renderLiveEvidence(snapshot.live_attack);
-        }
-    };
-    step();
-}
-
-function renderLiveEvidence(d) {
-    if (!d) return;
-    const badge = document.getElementById('sim-status-badge');
-    if (d.error) {
-        if (badge) { badge.textContent = 'LIVE ATTACK UNAVAILABLE'; badge.className = 'badge badge-critical'; }
-        appendLog('Live attack unavailable: ' + d.error);
-        return;
-    }
-    appendLog('LIVE SQL-INJECTION vs DVWA (' + d.target + ')', true);
-    appendLog('Payload: ' + d.payload, true);
-    appendLog('Baseline (id=1): ' + d.baseline_rows + ' record(s).');
-    appendLog('Attack: ' + d.attack_rows + ' record(s) returned.', true);
-    appendLog(d.exploited ? 'EXPLOITED - full user table leaked over HTTP.' : 'Not exploited.', true);
-    appendLog('Secure-mode re-test (prepared statement): ' + d.secure_mode_rows + ' record(s).');
-    appendLog(d.defended_by_secure_mode ? 'DEFENDED - the same payload is blocked when fixed.' : 'Still vulnerable in secure mode.', true);
-    const remSection = document.getElementById('remediation-section');
-    const remContainer = document.getElementById('remediation-container');
-    if (remSection && remContainer) {
-        remSection.classList.remove('hidden');
-        const body =
-            'Target:            ' + d.target + '\n' +
-            'Payload:           ' + d.payload + '\n' +
-            'Baseline rows:     ' + d.baseline_rows + '\n' +
-            'Attack rows:       ' + d.attack_rows + '   => ' + (d.exploited ? 'EXPLOITED' : 'not exploited') + '\n' +
-            'Secure-mode rows:  ' + d.secure_mode_rows + '   => ' + (d.defended_by_secure_mode ? 'DEFENDED' : 'still vulnerable');
-        remContainer.appendChild(makeCodeBlock('LIVE ATTACK EVIDENCE - REAL HTTP TRAFFIC AGAINST DVWA', body, false));
-    }
-    if (badge) {
-        badge.textContent = (d.exploited && d.defended_by_secure_mode) ? 'LIVE: EXPLOITED to DEFENDED' : 'LIVE ATTACK COMPLETE';
-        badge.className = 'badge badge-success';
-    }
-}
-
-async function liveAttack() {
-    setAppView('console');
-    document.getElementById('input-section').classList.add('hidden');
-    document.getElementById('dashboard-section').classList.remove('hidden');
-    document.getElementById('log-output').innerHTML = '';
-    document.getElementById('vuln-section').classList.add('hidden');
-    document.getElementById('round-history-section').classList.add('hidden');
-    document.getElementById('remediation-section').classList.add('hidden');
-    document.getElementById('remediation-container').innerHTML = '';
-    displayedLogs = 0;
-    const badge = document.getElementById('sim-status-badge');
-    badge.textContent = 'LIVE ATTACK IN PROGRESS'; badge.className = 'badge badge-high';
-    appendLog('Launching real SQL-injection against DVWA at http://localhost:8082 ...', true);
-    let data;
-    try {
-        const res = await fetch('/api/live_dvwa');
-        data = await res.json();
-    } catch (e) {
-        badge.textContent = 'BACKEND OFFLINE'; badge.className = 'badge badge-critical';
-        appendLog('Live attack needs the local backend (uvicorn ui.app:app) and DVWA on :8082.');
-        return;
-    }
-    renderLiveEvidence(data);
-    if (!data.error) {
-        const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
-        set('stat-tested', '1'); set('stat-passed', data.exploited ? '1' : '0'); set('stat-blocked', data.defended_by_secure_mode ? '1' : '0');
-        document.getElementById('cfg-graph-img').classList.add('hidden');
-        document.getElementById('chart-container').classList.remove('hidden');
-        document.getElementById('viz-meta').textContent = 'LIVE ATTACK OUTCOME';
-        renderOutcomeChart(data.exploited ? 1 : 0, data.defended_by_secure_mode ? 1 : 0, 0);
-    }
-}
-
-function ensureSaveDemoButton() {
-    const dl = document.getElementById('btn-download');
-    if (!dl || document.getElementById('btn-save-demo')) return;
-    const btn = document.createElement('button');
-    btn.id = 'btn-save-demo';
-    btn.className = 'btn-action';
-    btn.textContent = 'FREEZE AS DEMO';
-    btn.onclick = saveAsDemo;
-    dl.parentElement.appendChild(btn);
-}
-
-async function saveAsDemo() {
-    if (!currentSimId) return;
-    try {
-        const res = await fetch(`/api/save_demo/${currentSimId}`, { method: 'POST' });
-        const data = await res.json();
-        if (data.saved) appendLog('Saved this run as the demo report (' + data.path + '). Copy it to ui/static/demo_report.json for the hosted site.', true);
-        else appendLog('Could not save demo: ' + (data.error || 'unknown'), true);
-    } catch (e) {
-        appendLog('Save demo failed: ' + e, true);
-    }
-}
-
-// ==========================================
-// UTILITY
-// ==========================================
-function resetUI() {
-    stopTimers();
-    const timerElem = document.getElementById('elapsed-timer');
-    if (timerElem) timerElem.textContent = '00:00';
-    currentSimId = null;
-    displayedLogs = 0;
-    if (resultsChartInstance) { resultsChartInstance.destroy(); resultsChartInstance = null; }
-    document.getElementById('dashboard-section').classList.add('hidden');
-    document.getElementById('input-section').classList.remove('hidden');
-    document.getElementById('git-url').value = '';
-    document.getElementById('zip-file').value = '';
-    const sd = document.getElementById('btn-save-demo'); if (sd) sd.remove();
-    const label = document.getElementById('file-label');
-    label.innerHTML = `<span>CLICK TO SELECT OR DEPOSIT TARGET ARCHIVE (.ZIP)</span><span class="sub-text">[MAX SIZE: 100MB // AUTOMATIC RECONNAISSANCE]</span>`;
-}
-
-function downloadReport() {
-    if (currentSimId) window.location.href = `/api/download_report/${currentSimId}`;
-    else alert('No completed episode to export.');
-}
-
-function escapeHtml(string) {
-    if (string === 0) return '0';
-    if (!string) return '';
-    return String(string)
-        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
-}
+window.addEventListener('DOMContentLoaded',()=>{ initParticles(); showView('landing'); });
