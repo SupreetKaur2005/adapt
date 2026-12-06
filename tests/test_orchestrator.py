@@ -20,7 +20,7 @@ def test_orchestrator_run_episode_passes():
     )
 
     mock_client = MagicMock()
-    mock_client.generate.return_value = "File: fix.py\nDescription: fix\n```diff\n+fixed\n```"
+    mock_client.generate.return_value = "File: fix.py\nDescription: fix\n```diff\n@@ -1,1 +1,2 @@\n+# patched: use a parameterized query\n```"
 
     orch = Orchestrator(contract=contract, model_client=mock_client)
     final_state = orch.run_episode(n_rounds=2)

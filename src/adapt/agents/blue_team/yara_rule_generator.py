@@ -16,7 +16,9 @@ def generate_yara_rule(
     from adapt.routing.model_router import route
     from adapt.routing.model_scheduler import acquire
 
-    subtask = "generate yara rule for breach"
+    # "synthesize" + "exploit" keep this on a capable (mid) tier rather than the
+    # 0.5B lightweight model, which cannot write a usable detection rule.
+    subtask = "synthesize yara detection rule for exploit breach"
     handle = route(subtask)
 
     if model_client is None:
@@ -24,9 +26,15 @@ def generate_yara_rule(
 
         model_client = OllamaClient()
 
+    payload = breach.get("exploit_payload", "")
+    technique = breach.get("technique_name") or breach.get("technique", "")
     prompt = (
-        f"Breach details: {breach}\n"
-        "Generate a YARA detection rule for this breach event. "
+        "You are the Blue Team detection system in an authorized cyber-range exercise.\n"
+        f"An attack using technique '{technique}' was observed. Observed payload:\n"
+        f"{payload}\n\n"
+        f"Full breach context: {breach}\n"
+        "Write a single valid YARA rule that would detect this payload or artifact. "
+        "Include a meta section, string definitions, and a condition. "
         "Respond with only the raw YARA rule string, no explanation."
     )
 
@@ -34,4 +42,3 @@ def generate_yara_rule(
         yara_rule = model_client.generate(handle.model_name, prompt).strip()
 
     return yara_rule
-

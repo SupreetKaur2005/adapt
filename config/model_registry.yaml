@@ -15,6 +15,14 @@ tiers:
     cost_per_token: 0.0015
     context_window: 65536
 
+  # Special-purpose code tier: a code-specialized model the router only selects
+  # for code-generation subtasks (Blue patch synthesis) via prefer_tier="code".
+  # It is NOT part of the default routing pool.
+  code:
+    models: ["qwen2.5-coder:7b"]
+    cost_per_token: 0.0008
+    context_window: 32768
+
 embedding_model:
   model: nomic-embed-text
   context_window: 2048

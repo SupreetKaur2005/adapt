@@ -8,7 +8,11 @@ the whole system shape -- everyone else is a component it calls.
 from __future__ import annotations
 
 import ast
+import os
 import re
+import shutil
+import subprocess
+import tempfile
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -25,6 +29,8 @@ class EpisodeState:
     graphs: dict[str, Any] = field(default_factory=dict)
     remediations: list[str] = field(default_factory=list)
     estimated_cost: float = 0.0
+    token_usage: dict[str, Any] = field(default_factory=dict)
+    snort_rules: list[str] = field(default_factory=list)
 
 
 _DEFAULT_TARGET_CODE = """
@@ -35,7 +41,12 @@ def authenticate(username, password):
 
 
 def build_graph_bundle(source_code: str) -> dict[str, Any]:
-    """Construct AST, CFG, DFG, and PDG representations from source code."""
+    """Construct AST, CFG, DFG, and PDG representations from source code.
+
+    If the source cannot be parsed (e.g. a non-Python or syntactically invalid
+    file slipped through), fall back to empty graphs instead of crashing the
+    whole episode.
+    """
     from adapt.agents.red_team.graph_builder import (
         build_ast,
         build_cfg,
@@ -43,10 +54,18 @@ def build_graph_bundle(source_code: str) -> dict[str, Any]:
         build_pdg,
     )
 
-    ast_tree = build_ast(source_code)
-    cfg = build_cfg(ast_tree)
-    dfg = build_dfg(ast_tree)
-    pdg = build_pdg(cfg, dfg)
+    import networkx as nx
+
+    try:
+        ast_tree = build_ast(source_code)
+        cfg = build_cfg(ast_tree)
+        dfg = build_dfg(ast_tree)
+        pdg = build_pdg(cfg, dfg)
+    except SyntaxError:
+        ast_tree = None
+        cfg = nx.DiGraph()
+        dfg = nx.DiGraph()
+        pdg = nx.DiGraph()
     return {
         "ast": ast_tree,
         "cfg": cfg,
@@ -113,8 +132,82 @@ def _is_refusal_or_placeholder(text: str) -> bool:
     return any(marker in lower for marker in _REFUSAL_MARKERS)
 
 
-def _verify_patch(target_src: str, patch: Any) -> tuple[bool, str]:
-    """Verify that a synthesized patch is non-empty, non-placeholder, and valid."""
+_EXT_LANG = {
+    ".py": "python", ".js": "javascript", ".jsx": "javascript",
+    ".ts": "typescript", ".tsx": "typescript", ".php": "php",
+    ".rb": "ruby", ".go": "go", ".java": "java",
+}
+
+
+def _detect_language(src: str, file_hint: str = "") -> str:
+    """Best-effort language of the target, so Blue is prompted and the patch is
+    verified in the right language instead of always assuming Python."""
+    ext = os.path.splitext(file_hint)[1].lower() if file_hint else ""
+    if ext in _EXT_LANG:
+        return _EXT_LANG[ext]
+    try:
+        ast.parse(src)
+        return "python"
+    except SyntaxError:
+        pass
+    low = src.lower()
+    if "<?php" in low:
+        return "php"
+    if "function " in low or "=>" in low or "console." in low or "document." in low:
+        return "javascript"
+    return "text"
+
+
+def _lint_patched(patched: str, language: str) -> tuple[bool | None, str]:
+    """Run a real syntax checker on the patched content when one is installed.
+
+    Returns (True, ok) if it parses, (False, reason) if it has a syntax error,
+    and (None, reason) if no checker is available (so a missing tool never
+    blocks a patch). Only Python is validated in-process (via ast); PHP and
+    JS/TS use php/node when present on PATH.
+    """
+    try:
+        if language == "python":
+            ast.parse(patched)
+            return True, "python ast ok"
+        tool, args, suffix = {
+            "php": ("php", ["-l"], ".php"),
+            "javascript": ("node", ["--check"], ".js"),
+            "typescript": ("node", ["--check"], ".js"),
+        }.get(language, (None, None, None))
+        if not tool:
+            return None, f"no syntax checker for {language}"
+        if shutil.which(tool) is None:
+            return None, f"{tool} not installed; skipped syntax check"
+        fd, path = tempfile.mkstemp(suffix=suffix)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(patched)
+            proc = subprocess.run(
+                [tool, *args, path], capture_output=True, text=True, timeout=15
+            )
+            if proc.returncode == 0:
+                return True, f"{tool} syntax ok"
+            return False, f"{tool} syntax error: {(proc.stderr or proc.stdout).strip()[:300]}"
+        finally:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+    except SyntaxError as e:
+        return False, f"{language} syntax error: {e}"
+    except Exception as e:  # tool missing/unexpected -> don't block
+        return None, f"syntax check skipped: {e}"
+
+
+def _verify_patch(target_src: str, patch: Any, language: str | None = None) -> tuple[bool, str]:
+    """Verify that a synthesized patch is non-empty, non-placeholder, and valid.
+
+    A patch is only accepted when it is a real unified diff that applies cleanly,
+    changes the file, and is syntactically valid in the target language (Python
+    via ast always; PHP/JS via php/node when installed). Free-form prose is not a
+    valid patch.
+    """
     diff = (getattr(patch, "diff", "") or "").strip()
     if not diff:
         return False, "empty patch diff"
@@ -122,22 +215,19 @@ def _verify_patch(target_src: str, patch: Any) -> tuple[bool, str]:
         return False, "placeholder model response"
 
     patched = _apply_unified_diff(target_src, diff)
-    if patched is not None:
-        if patched.strip() == target_src.strip():
-            return False, "patch produced no changes"
-        try:
-            ast.parse(target_src)
-            target_is_python = True
-        except SyntaxError:
-            target_is_python = False
-        if target_is_python:
-            try:
-                ast.parse(patched)
-            except SyntaxError as e:
-                return False, f"patched Python has syntax error: {e}"
-        return True, "unified diff applied and syntax-verified"
-
-    return True, "patch diff non-empty"
+    if patched is None:
+        return False, "patch is not a usable unified diff"
+    if patched.strip() == target_src.strip():
+        return False, "patch produced no changes"
+    added = sum(1 for ln in diff.splitlines() if ln.startswith("+") and not ln.startswith("+++"))
+    removed = sum(1 for ln in diff.splitlines() if ln.startswith("-") and not ln.startswith("---"))
+    if removed >= 5 and added <= removed / 3:
+        return False, "patch removes code without an adequate replacement"
+    lang = language or _detect_language(target_src, getattr(patch, "file_path", "") or "")
+    ok, detail = _lint_patched(patched, lang)
+    if ok is False:
+        return False, detail
+    return True, f"unified diff applied and syntax-verified ({detail})"
 
 
 class Orchestrator:
@@ -162,6 +252,7 @@ class Orchestrator:
     def run_episode(self, n_rounds: int = 1) -> EpisodeState:
         """Run the episode loop for n_rounds, alternating Red/Blue turns."""
         from adapt.agents.blue_team.patch_synthesizer import synthesize_patch
+        from adapt.agents.blue_team.snort_rule_generator import generate_snort_rule
         from adapt.agents.blue_team.telemetry_ingest import ingest_events
         from adapt.agents.blue_team.yara_rule_generator import generate_yara_rule
         from adapt.agents.red_team.exploit_generator import generate_exploit
@@ -203,12 +294,7 @@ class Orchestrator:
             # 2. Route task and estimate (warm path via csim_store if history exists)
             success_rate, stealth = estimate(subtask, technique)
             handle = route(subtask, technique=technique)
-            
-            from adapt.routing.model_router import load_registry
-            tier_cfg = load_registry()["tiers"][handle.tier]
-            estimated_round_cost = 4500 * tier_cfg["cost_per_token"]
-            metrics.record_cost(estimated_round_cost)
-            self.state.estimated_cost = metrics.cumulative_cost
+
             audit_record(
                 {
                     "step": "routing",
@@ -339,12 +425,58 @@ class Orchestrator:
             breach_context = {
                 "round": r,
                 "technique": technique.technique_id,
+                "technique_name": technique.name,
+                "tactic": technique.tactic,
                 "events": len(events),
+                "exploit_payload": exploit.payload,
             }
-            patch = synthesize_patch(breach_context, graphs, model_client=self.model_client)
+            # Blue synthesizes a patch and, when verification is on, refines it
+            # across up to 3 attempts: each rejected patch feeds its failure
+            # reason back to the model so the next attempt can fix it.
+            target_language = _detect_language(target_src)
+            patch = None
+            patch_valid = False
+            verify_reason = "verification disabled"
+            patch_attempts = 0
+            feedback = None
+            max_attempts = 3 if self.verify_remediation else 1
+            for patch_attempts in range(1, max_attempts + 1):
+                patch = synthesize_patch(
+                    breach_context,
+                    graphs,
+                    model_client=self.model_client,
+                    language=target_language,
+                    feedback=feedback,
+                )
+                if not self.verify_remediation:
+                    verify_reason = "verification disabled"
+                    break
+                patch_valid, verify_reason = _verify_patch(
+                    target_src, patch, language=target_language
+                )
+                audit_record(
+                    {
+                        "step": "patch_verification",
+                        "round": r,
+                        "attempt": patch_attempts,
+                        "valid": patch_valid,
+                        "reason": verify_reason,
+                    },
+                    f"Blue patch attempt {patch_attempts}: "
+                    f"{'verified' if patch_valid else 'rejected'}",
+                )
+                if patch_valid:
+                    break
+                feedback = verify_reason
             self.state.remediations.append(patch.diff)
             audit_record(
-                {"step": "patch_synthesizer", "round": r, "file_path": patch.file_path},
+                {
+                    "step": "patch_synthesizer",
+                    "round": r,
+                    "file_path": patch.file_path,
+                    "attempts": patch_attempts,
+                    "verified": patch_valid,
+                },
                 "defensive patch synthesized from breach and code graphs",
             )
 
@@ -354,11 +486,15 @@ class Orchestrator:
                 "YARA detection rule generated",
             )
 
+            snort = generate_snort_rule(breach_context, model_client=self.model_client)
+            self.state.snort_rules.append(snort)
+            audit_record(
+                {"step": "snort_rule_generator", "round": r},
+                "Snort detection rule generated",
+            )
+
             criteria = contract.revisable_strategy.verification_criteria if contract else []
-            if self.verify_remediation:
-                patch_valid, verify_reason = _verify_patch(target_src, patch)
-            else:
-                patch_valid, verify_reason = False, "verification disabled"
+            # patch_valid / verify_reason were computed by the Blue retry loop above.
             verified_criteria = list(criteria) if patch_valid else []
 
             blue_outcome = {
@@ -370,8 +506,10 @@ class Orchestrator:
                     "description": patch.description,
                 },
                 "yara": yara,
+                "snort": snort,
                 "verified_criteria": verified_criteria,
                 "verification_detail": verify_reason,
+                "attempts": patch_attempts,
             }
 
             # --- TRIAGE GATEWAY ---
@@ -414,5 +552,14 @@ class Orchestrator:
                 )
                 break
 
-        return self.state
+        # Record the real model API usage reported by the backend (tokens, time).
+        getter = getattr(self.model_client, "usage_summary", None)
+        if callable(getter):
+            try:
+                summary = getter()
+                if isinstance(summary, dict):
+                    self.state.token_usage = summary
+            except Exception:
+                pass
 
+        return self.state

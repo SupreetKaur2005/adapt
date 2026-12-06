@@ -11,6 +11,7 @@ TIER_EXEC_TIME_S: dict[str, float] = {
     "lightweight": 2.0,
     "mid": 5.0,
     "heavy": 12.0,
+    "code": 6.0,
 }
 
 _COMPLEX_KEYWORDS = (
@@ -34,8 +35,8 @@ def _tier_capability(tier: str, subtask: str, technique: AttackTechnique) -> flo
         kw in text for kw in _COMPLEX_KEYWORDS
     )
     if is_complex:
-        return {"lightweight": 0.05, "mid": 0.85, "heavy": 1.0}.get(tier, 0.5)
-    return {"lightweight": 0.70, "mid": 0.90, "heavy": 1.0}.get(tier, 0.5)
+        return {"lightweight": 0.05, "mid": 0.85, "heavy": 1.0, "code": 0.95}.get(tier, 0.5)
+    return {"lightweight": 0.70, "mid": 0.90, "heavy": 1.0, "code": 0.92}.get(tier, 0.5)
 
 # Cache for CUV scores: (subtask, technique_id, tactic, candidate_model) -> score
 _cuv_cache: dict[tuple[str, str, str, str], float] = {}

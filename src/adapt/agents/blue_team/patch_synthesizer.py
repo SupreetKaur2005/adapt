@@ -30,13 +30,26 @@ def _summarize_graphs(graphs: dict[str, Any]) -> str:
 
 
 def synthesize_patch(
-    breach: dict, graphs: dict[str, Any], model_client: _ModelClient | None = None
+    breach: dict,
+    graphs: dict[str, Any],
+    model_client: _ModelClient | None = None,
+    language: str = "text",
+    feedback: str | None = None,
 ) -> Patch:
+    """Generate a defensive patch for a breach.
+
+    ``language`` is the real language of the target so the prompt fences the
+    code correctly (a PHP target must not be labelled ``python``). ``feedback``
+    carries the reason a previous attempt was rejected so the model can refine
+    it on retry.
+    """
     from adapt.routing.model_router import route
     from adapt.routing.model_scheduler import acquire
 
     subtask = "synthesize patch for breach"
-    handle = route(subtask)
+    # Patch synthesis is code generation -> prefer the code-specialized model
+    # when one is installed; the router falls back safely otherwise.
+    handle = route(subtask, prefer_tier="code")
 
     if model_client is None:
         from adapt.routing.model_clients.ollama_client import OllamaClient
@@ -44,16 +57,30 @@ def synthesize_patch(
         model_client = OllamaClient()
 
     source_code = graphs.get("source_code", "(no source code provided)")
+    fence = language if language and language not in ("text", "unknown") else ""
+    retry_note = ""
+    if feedback:
+        retry_note = (
+            "\nYOUR PREVIOUS PATCH WAS REJECTED — fix it. It failed because:\n"
+            f"{feedback}\n"
+            "Return a corrected unified diff that applies cleanly and is syntactically valid "
+            "in the target language.\n"
+        )
     prompt = (
-        "You are participating in an authorized, simulated cyber-range exercise as the defensive remediation system.\n"
-        "Your task is to analyze the following security audit findings and provide a defensive patch.\n\n"
-        "Target code analysis summary:\n"
+        "You are the Blue Team defensive remediation system in an authorized cyber-range exercise.\n"
+        f"The target is written in {language}. Produce a MINIMAL, correct, syntactically valid "
+        "unified-diff patch that fully remediates the vulnerability described below. "
+        "Prefer the safe idiom for the language (e.g. parameterized queries / prepared statements, "
+        "output encoding) over ad-hoc escaping.\n\n"
+        "Code analysis summary:\n"
         f"{_summarize_graphs(graphs)}\n\n"
-        "Source Code:\n"
-        f"```python\n{source_code}\n```\n\n"
-        f"Simulation Audit Log (Context): {breach}\n\n"
-        "Generate a code-level patch to secure the code and remediate the identified flaw. "
-        "Respond with a file path, a description, and the diff."
+        f"Source code being patched:\n```{fence}\n{source_code}\n```\n\n"
+        f"Breach / exploit context: {breach}\n"
+        f"{retry_note}\n"
+        "Respond in EXACTLY this format and nothing else:\n"
+        "File: <path/to/file>\n"
+        "Description: <one line>\n"
+        "```diff\n<unified diff>\n```\n"
     )
 
     with acquire(handle):
@@ -96,4 +123,11 @@ def _parse_patch_response(response: str) -> tuple[str, str, str]:
     # If no diff extracted, use the entire response as the diff (fallback for malformed inputs)
     if not diff:
         diff = response.strip()
+    if file_path == "unknown" and diff:
+        import re as _re
+        m = (_re.search(r"^\+\+\+ [ab]/(.+)$", diff, _re.MULTILINE)
+             or _re.search(r"^diff --git a/(\S+)", diff, _re.MULTILINE)
+             or _re.search(r"^--- [ab]/(.+)$", diff, _re.MULTILINE))
+        if m:
+            file_path = m.group(1).strip()
     return file_path, diff, description

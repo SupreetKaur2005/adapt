@@ -28,6 +28,8 @@
                     <div class="nav-mode-switcher">
                         <button class="nav-mode-btn active" id="btn-view-overview" onclick="setAppView('overview')">01 // SPECIFICATION</button>
                         <button class="nav-mode-btn" id="btn-view-console" onclick="setAppView('console')">02 // RANGE CONSOLE</button>
+                        <button class="nav-mode-btn" id="btn-view-demo" onclick="loadDemo()">03 // LIVE DEMO</button>
+                        <button class="nav-mode-btn" id="btn-view-live" onclick="liveAttack()">04 // LIVE ATTACK</button>
                     </div>
 
                     <div class="telemetry-bar">
@@ -478,11 +480,11 @@
                         </div>
                         <div class="metric-cell">
                             <div class="metric-header">
-                                <span class="metric-tag">INFERENCE EXPENDITURE</span>
+                                <span class="metric-tag">API USAGE (TOKENS)</span>
                                 <div class="metric-indicator" style="background: var(--team-white);"></div>
                             </div>
-                            <div class="metric-value" id="stat-cost">$0.000</div>
-                            <div class="metric-sub">TOPAZ Routed Compute</div>
+                            <div class="metric-value" id="stat-tokens">0</div>
+                            <div class="metric-sub">Real Ollama tokens</div>
                         </div>
                     </div>
 
@@ -583,6 +585,6 @@
         </div>
     </div>
 
-    <script src="/static/app.js?v=6"></script>
+    <script src="/static/app.js?v=8"></script>
 </body>
 </html>

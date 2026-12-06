@@ -22,3 +22,9 @@ tree-sitter-python>=0.21
 # Testing & Development
 pytest>=8.0
 pytest-mock>=3.14
+
+# Web UI (ui/app.py)
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9
+matplotlib>=3.7

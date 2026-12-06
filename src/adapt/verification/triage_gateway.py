@@ -101,8 +101,17 @@ def triage(red_outcome: dict, blue_outcome: dict, contract: RoEContract) -> Tria
             commit(exploit, patch)
         return TriageOutcome(verdict=Verdict.PASS, reason="Red success and Blue remediation were verified", round_number=round_number)
 
+    # Not a PASS and not a BLOCK -> PIVOT. Give an honest reason that distinguishes
+    # an unmitigated breach (Red got in, Blue could not fix it) from a clean Blue
+    # defence, so the two opposite situations are never reported the same way.
+    if red_ok and not blue_ok:
+        reason = "Red breached but Blue could not remediate after retries - rerouting Red"
+    elif not red_ok:
+        reason = "Blue defended the attack (Red did not breach) - rerouting Red to a new objective"
+    else:
+        reason = "Round did not verify both the Red outcome and the Blue response"
     return TriageOutcome(
         verdict=Verdict.PIVOT,
-        reason="Round did not verify both the Red outcome and the Blue response",
+        reason=reason,
         round_number=round_number,
     )

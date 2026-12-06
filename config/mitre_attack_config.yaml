@@ -7,6 +7,7 @@ tactics:
   - credential-access
   - lateral-movement
   - discovery
+  - initial-access
 
 # Keep only techniques covered by Atomic Red Team playbooks -- no need for
 # the full ~600-technique ATT&CK matrix.

@@ -9,6 +9,7 @@
 ## Round-by-Round Breakdown
 
 ### Round 1 -> PIVOT
+- 🔴 **Red Team Action:** Generated successful exploit payload.
 - 🔵 **Blue Team Defense:** Synthesized patch for `unknown`
 - 🔵 **Blue Team Defense:** Deployed YARA detection rule.
-- ⚖️ **Triage Reason:** Round did not verify both the Red outcome and the Blue response
+- ⚖️ **Triage Reason:** Red breached but Blue could not remediate after retries - rerouting Red

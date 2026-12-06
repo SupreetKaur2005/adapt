@@ -13,7 +13,7 @@ def test_synthesize_patch(mock_ollama_client):
     
     patch = synthesize_patch(breach, graphs, model_client=mock_ollama_client)
     
-    assert patch.file_path == "unknown"
+    assert patch.file_path == "test"
     assert patch.description == "Auto-generated patch"
     assert "fixed" in patch.diff
     mock_ollama_client.generate.assert_called_once()

@@ -13,14 +13,16 @@ from adapt.schemas import AttackTechnique
 # A compact fallback taxonomy for the tactics enabled in
 # config/mitre_attack_config.yaml. When the local STIX bundle is available,
 # its records take precedence and enrich these descriptions.
+# Technique IDs/names follow MITRE ATT&CK Enterprise.
 _BUILTIN: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
     # Credential Access
     ("T1558", "Steal or Forge Kerberos Tickets", "credential-access", ("kerberos", "ticket", "kerberoast", "as-rep", "roast", "spn")),
     ("T1003", "OS Credential Dumping", "credential-access", ("credential dump", "credential extraction", "dump credentials", "lsass", "ntds", "sam database", "nt hash", "password hash")),
     ("T1110", "Brute Force", "credential-access", ("brute force", "password spray", "password guessing", "credential stuffing")),
-    ("T1555", "Credentials In Registry", "credential-access", ("registry", "credentials", "credman")),
-    ("T1557", "Credentials From Password Stores", "credential-access", ("password stores", "chrome passwords", "firefox passwords")),
+    ("T1555", "Credentials from Password Stores", "credential-access", ("password stores", "chrome passwords", "firefox passwords", "keychain", "credential manager", "credman")),
     ("T1552", "Unsecured Credentials / SQLi Auth Bypass", "credential-access", ("sql injection", "sqli", "login query", "auth bypass", "authentication bypass", "database query")),
+    ("T1557", "Adversary-in-the-Middle", "credential-access", ("adversary in the middle", "man in the middle", "mitm", "ntlm relay", "llmnr poisoning")),
+    ("T1190", "Exploit Public-Facing Application", "initial-access", ("sql injection", "sqli", "login bypass", "authentication bypass", "auth bypass", "public facing", "web application exploit", "injection vulnerability")),
     # Lateral Movement
     ("T1021", "Remote Services", "lateral-movement", ("remote service", "smb", "winrm", "rdp", "psexec", "lateral movement", "remote execution")),
     ("T1550", "Use Alternate Authentication Material", "lateral-movement", ("pass the hash", "pass the ticket", "stolen token", "alternate authentication")),
@@ -31,13 +33,15 @@ _BUILTIN: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
     ("T1018", "Remote System Discovery", "discovery", ("remote system", "discover hosts", "host discovery", "find computers", "network hosts")),
     ("T1087", "Account Discovery", "discovery", ("account discovery", "enumerate users", "list users", "user accounts", "domain accounts")),
     ("T1082", "System Information Discovery", "discovery", ("system information", "operating system", "os version", "system details")),
-    ("T1089", "Discovery: DNS", "discovery", ("dns", "domain name system", "dns query")),
-    # Execution
-    ("T1059", "Command-Line Interface", "execution", ("command", "cli", "cmd", "powershell", "bash")),
+    ("T1016", "System Network Configuration Discovery", "discovery", ("dns", "domain name system", "dns query", "ipconfig", "network configuration")),
     ("T1069", "Permission Groups Discovery", "discovery", ("permissions", "groups", "acl")),
+    # Execution
+    ("T1059", "Command and Scripting Interpreter", "execution", ("command", "cli", "cmd", "powershell", "bash")),
     # Impact
     ("T1486", "Data Encrypted for Impact", "impact", ("encryption", "ransomware", "lock files")),
-    ("T1490", "Server Relay", "impact", ("proxy", "pivot", "relay")),
+    ("T1490", "Inhibit System Recovery", "impact", ("inhibit recovery", "delete shadow copies", "disable recovery")),
+    # Command and Control
+    ("T1090", "Proxy", "command-and-control", ("proxy", "pivot", "relay")),
 )
 
 _TOKEN_RE = re.compile(r"[^a-z0-9]+")
