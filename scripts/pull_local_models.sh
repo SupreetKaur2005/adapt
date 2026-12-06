@@ -6,6 +6,7 @@ MODELS=(
     "qwen2.5:0.5b"
     "qwen3.5"
     "gemma2:27b"
+    "deepseek-coder:33b"
     "nomic-embed-text"
 )
 

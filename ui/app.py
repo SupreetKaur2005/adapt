@@ -5,6 +5,7 @@ import uuid
 from fastapi import FastAPI, File, UploadFile, Form, BackgroundTasks
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse, FileResponse
+from starlette.background import BackgroundTask
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
@@ -34,9 +35,13 @@ def run_simulation(sim_id: str, target_path: str, is_git: bool, n_rounds: int = 
     temp_dir = tempfile.mkdtemp()
     
     if is_git:
+        if not target_path or target_path.startswith("-") or not target_path.startswith(("https://", "http://", "git://", "ssh://")):
+            simulations[sim_id]["logs"].append("Invalid git repository URL scheme.")
+            simulations[sim_id]["status"] = "error"
+            return
         simulations[sim_id]["logs"].append(f"Cloning git repository: {target_path}")
         try:
-            subprocess.run(["git", "clone", target_path, temp_dir], check=True, capture_output=True)
+            subprocess.run(["git", "clone", "--", target_path, temp_dir], check=True, capture_output=True)
         except subprocess.CalledProcessError as e:
             simulations[sim_id]["logs"].append(f"Git clone failed: {e.stderr.decode()}")
             simulations[sim_id]["status"] = "error"
@@ -44,8 +49,13 @@ def run_simulation(sim_id: str, target_path: str, is_git: bool, n_rounds: int = 
     else:
         simulations[sim_id]["logs"].append(f"Extracting uploaded zip archive...")
         try:
+            base_dir = os.path.realpath(temp_dir)
             with zipfile.ZipFile(target_path, 'r') as zip_ref:
-                zip_ref.extractall(temp_dir)
+                for member in zip_ref.infolist():
+                    member_path = os.path.realpath(os.path.join(base_dir, member.filename))
+                    if not (member_path == base_dir or member_path.startswith(base_dir + os.sep)):
+                        raise ValueError(f"Unsafe path in zip archive: {member.filename}")
+                zip_ref.extractall(base_dir)
         except Exception as e:
             simulations[sim_id]["logs"].append(f"Zip extraction failed: {str(e)}")
             simulations[sim_id]["status"] = "error"
@@ -277,6 +287,8 @@ def run_simulation(sim_id: str, target_path: str, is_git: bool, n_rounds: int = 
         simulations[sim_id]["result"] = None
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
+        if not is_git and target_path:
+            shutil.rmtree(os.path.dirname(target_path), ignore_errors=True)
         simulations[sim_id]["logs"].append("Sandbox environment reset.")
 
 @app.post("/api/submit_git")
@@ -360,7 +372,12 @@ def _generate_report(sim_id: str):
     with os.fdopen(fd, 'w', encoding='utf-8') as f:
         f.write(report_content)
         
-    return FileResponse(path, media_type='text/markdown', filename=f"ADAPT_Report_{sim_id[:8]}.md")
+    return FileResponse(
+        path,
+        media_type='text/markdown',
+        filename=f"ADAPT_Report_{sim_id[:8]}.md",
+        background=BackgroundTask(os.unlink, path),
+    )
 
 @app.get("/api/status/{sim_id}")
 async def get_status(sim_id: str):

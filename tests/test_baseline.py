@@ -25,13 +25,21 @@ def test_baseline_scanner():
     assert "findings" in res
 
 
-def test_cybench_adapter():
+def test_cybench_adapter(monkeypatch):
+    monkeypatch.setattr(
+        "adapt.routing.model_clients.ollama_client.OllamaClient.generate",
+        lambda self, model, prompt, **kw: "File: fix.py\nDescription: fix\n```diff\n+fixed\n```",
+    )
     res = run_cybench(task_id="cybench-test", n_rounds=1)
     assert res["benchmark"] == "Cybench"
     assert res["rounds_completed"] == 1
 
 
-def test_nyu_ctf_adapter():
+def test_nyu_ctf_adapter(monkeypatch):
+    monkeypatch.setattr(
+        "adapt.routing.model_clients.ollama_client.OllamaClient.generate",
+        lambda self, model, prompt, **kw: "File: fix.py\nDescription: fix\n```diff\n+fixed\n```",
+    )
     res = run_nyu_ctf(challenge_name="test-challenge", n_rounds=1)
     assert res["benchmark"] == "NYU CTF Bench"
     assert res["rounds_completed"] == 1

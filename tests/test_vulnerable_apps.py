@@ -83,6 +83,7 @@ class TestRegistry:
 
     def test_known_payloads_present(self):
         app = get_app("vuln-web-sqli")
+        assert app is not None
         assert len(app.known_payloads) >= 1
         assert any("OR" in p for p in app.known_payloads)
 

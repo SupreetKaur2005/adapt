@@ -36,18 +36,48 @@ for narrative detail.
 
 ## Quickstart
 
+### 1. Install dependencies
 ```bash
-# 1. Install the package (editable) + dev deps
+# Editable install with dev/test dependencies
 pip install -e ".[dev]"
 
-# 2. Pull the local models this project routes across
+# If running the Web UI (FastAPI + CFG visualization), also install:
+pip install fastapi uvicorn matplotlib python-multipart
+```
+
+### 2. Start Ollama & pull local models
+Ensure [Ollama](https://ollama.com/) is installed and running (`ollama serve`, listening on `http://localhost:11434`), then pull the models defined in `config/model_registry.yaml`:
+```bash
 ./scripts/pull_local_models.sh
+```
 
-# 3. Bring up the sandbox (Ollama + sandbox + telemetry containers)
+### 3. (Optional) Start the Docker sandbox
+```bash
 docker compose -f docker/docker-compose.yml up -d
+```
 
-# 4. Run a simulation episode
-python scripts/run_simulation.py --rounds 10
+### 4. Run a simulation episode (CLI)
+```bash
+python scripts/run_simulation.py --rounds 5 --objective "discover kerberos services and patch tickets"
+```
+This executes the Red/Blue episode loop and writes a summary to `simulation_report.md`.
+
+### 5. Run the Web UI
+```bash
+uvicorn ui.app:app --host 127.0.0.1 --port 8000
+```
+Open `http://127.0.0.1:8000` in your browser to submit a Git repo URL or ZIP archive, inspect the generated CFG, and download the Markdown report.
+
+### 6. Run evaluation & cost analysis
+```bash
+python -c "from eval.run_comparison import run_comparison; print(run_comparison(n_rounds=3))"
+```
+
+### 7. Run the test suite
+Mocks all local-model calls so no GPU or running Ollama server is required:
+```bash
+python -m pytest
+```
 
 ## Performance Optimizations (v2.1+)
 
@@ -55,32 +85,13 @@ This release includes targeted caching optimizations to increase routing speed
 without compromising safety or functionality:
 
 - **CUV Score Caching** (`src/adapt/routing/cuv_calculator.py`): Scores for identical
-  `(subtask, technique, model)` triples are cached after first computation, avoiding
-  redundant CSIM queries and CUV calculations on repeated subtask evaluations.
+  `(subtask, technique_id, tactic, model)` tuples are cached and automatically invalidated
+  when CSIM history changes.
 
-- **Route Decision Caching** (`src/adapt/routing/model_router.py`): The `route()` function
-  is cached with `@functools.lru_cache`, so re-routing the same subtask/technique combo
-  returns the cached `ModelHandle` without recomputing across all models.
+- **Route Decision Caching** (`src/adapt/routing/model_router.py`): `route()` caches
+  `ModelHandle` decisions by `(subtask, technique_id, tactic)` and invalidates on CSIM
+  updates (`commit()` / `clear()`).
 
-- **Task Estimate Caching** (`src/adapt/routing/task_estimator.py`): The `estimate()`
-  function caches `(subtask, technique_id)` results, preventing repeated CSIM store
-  queries when the same subtask is evaluated multiple times across model tiers.
-
-These optimizations work synergistically and are expected to provide significant
-speed improvements in the episode loop, particularly for repeated subtask evaluations,
-while maintaining exact same logical behavior and audit trail integrity.
-
-## Cost Analysis
-
-Run cost delta analysis after simulations:
-
-```bash
-python eval/cost_analysis.py
-```
-```
-
-Run the test suite (mocks all local-model calls, so no GPU is required) with:
-
-```bash
-pytest
-```
+- **Task Estimate Caching** (`src/adapt/routing/task_estimator.py`): `estimate()` caches
+  `(subtask, technique_id, tactic)` results and invalidates on CSIM updates, preventing
+  repeated CSIM store queries across model tiers.

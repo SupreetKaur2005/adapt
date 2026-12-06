@@ -23,13 +23,15 @@ _REGISTRY_PATH = _PROJECT_ROOT / "config" / "model_registry.yaml"
 
 
 def _find_bash() -> str | None:
+    git_bash = Path(r"C:\Program Files\Git\bin\bash.exe")
+    if os.name == "nt" and git_bash.is_file():
+        return str(git_bash)
     found = shutil.which("bash")
-    if found:
+    if found and "WindowsApps" not in found:
         return found
-    fallback = Path(r"C:\Program Files\Git\bin\bash.exe")
-    if fallback.is_file():
-        return str(fallback)
-    return None
+    if git_bash.is_file():
+        return str(git_bash)
+    return found
 
 
 class TestPullLocalModelsScript:

@@ -11,7 +11,7 @@ tiers:
     context_window: 32768
 
   heavy:
-    models: ["deepseek-v4-flash"]
+    models: ["deepseek-coder:33b"]
     cost_per_token: 0.0015
     context_window: 65536
 

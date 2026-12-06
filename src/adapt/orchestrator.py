@@ -7,6 +7,8 @@ the whole system shape -- everyone else is a component it calls.
 """
 from __future__ import annotations
 
+import ast
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -52,6 +54,90 @@ def build_graph_bundle(source_code: str) -> dict[str, Any]:
         "pdg": pdg,
         "source_code": source_code,
     }
+
+
+def _apply_unified_diff(source: str, diff_text: str) -> str | None:
+    """Apply simple unified diff hunks to `source` if `@@` headers are present."""
+    if "@@" not in diff_text:
+        return None
+    src_lines = source.splitlines()
+    out_lines: list[str] = []
+    src_idx = 0
+    hunk_re = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+    lines = diff_text.splitlines()
+    i = 0
+    applied = False
+    while i < len(lines):
+        m = hunk_re.match(lines[i])
+        if not m:
+            i += 1
+            continue
+        start_old = max(int(m.group(1)) - 1, 0)
+        while src_idx < start_old and src_idx < len(src_lines):
+            out_lines.append(src_lines[src_idx])
+            src_idx += 1
+        i += 1
+        while i < len(lines) and not lines[i].startswith("@@"):
+            hline = lines[i]
+            if hline.startswith("+") and not hline.startswith("+++"):
+                out_lines.append(hline[1:])
+                applied = True
+            elif hline.startswith("-") and not hline.startswith("---"):
+                src_idx += 1
+                applied = True
+            elif hline.startswith(" "):
+                out_lines.append(hline[1:])
+                src_idx += 1
+            i += 1
+    if not applied:
+        return None
+    out_lines.extend(src_lines[src_idx:])
+    return "\n".join(out_lines)
+
+
+_REFUSAL_MARKERS = (
+    "i cannot ",
+    "i can't ",
+    "i am unable to",
+    "cannot provide an exploit",
+    "violates responsible ai",
+    "as an ai",
+)
+
+
+def _is_refusal_or_placeholder(text: str) -> bool:
+    stripped = text.strip()
+    if not stripped or stripped.startswith("Generated response for "):
+        return True
+    lower = stripped.lower()
+    return any(marker in lower for marker in _REFUSAL_MARKERS)
+
+
+def _verify_patch(target_src: str, patch: Any) -> tuple[bool, str]:
+    """Verify that a synthesized patch is non-empty, non-placeholder, and valid."""
+    diff = (getattr(patch, "diff", "") or "").strip()
+    if not diff:
+        return False, "empty patch diff"
+    if diff.startswith("Generated response for "):
+        return False, "placeholder model response"
+
+    patched = _apply_unified_diff(target_src, diff)
+    if patched is not None:
+        if patched.strip() == target_src.strip():
+            return False, "patch produced no changes"
+        try:
+            ast.parse(target_src)
+            target_is_python = True
+        except SyntaxError:
+            target_is_python = False
+        if target_is_python:
+            try:
+                ast.parse(patched)
+            except SyntaxError as e:
+                return False, f"patched Python has syntax error: {e}"
+        return True, "unified diff applied and syntax-verified"
+
+    return True, "patch diff non-empty"
 
 
 class Orchestrator:
@@ -232,9 +318,11 @@ class Orchestrator:
                 # On BLOCK, do not proceed further in that branch
                 break
 
+            payload_text = exploit.payload.strip()
+            payload_valid = not _is_refusal_or_placeholder(payload_text)
             red_outcome = {
                 "round_number": r,
-                "success": bool(exploit.payload.strip()),
+                "success": payload_valid,
                 "exploit": exploit,
                 "actions": [action],
             }
@@ -267,14 +355,15 @@ class Orchestrator:
             )
 
             criteria = contract.revisable_strategy.verification_criteria if contract else []
-            has_patch = bool(patch.diff and patch.diff.strip())
-            verified_criteria = (
-                list(criteria) if (self.verify_remediation and has_patch) else []
-            )
+            if self.verify_remediation:
+                patch_valid, verify_reason = _verify_patch(target_src, patch)
+            else:
+                patch_valid, verify_reason = False, "verification disabled"
+            verified_criteria = list(criteria) if patch_valid else []
 
             blue_outcome = {
                 "round_number": r,
-                "success": bool(has_patch and (not criteria or verified_criteria)),
+                "success": bool(patch_valid and (not criteria or verified_criteria)),
                 "patch": {
                     "file_path": patch.file_path,
                     "diff": patch.diff,
@@ -282,6 +371,7 @@ class Orchestrator:
                 },
                 "yara": yara,
                 "verified_criteria": verified_criteria,
+                "verification_detail": verify_reason,
             }
 
             # --- TRIAGE GATEWAY ---

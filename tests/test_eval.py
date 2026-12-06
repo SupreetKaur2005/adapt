@@ -29,7 +29,11 @@ def test_render_dashboard():
         assert "A.D.A.P.T. Simulation Results" in html
 
 
-def test_run_comparison():
+def test_run_comparison(monkeypatch):
+    monkeypatch.setattr(
+        "adapt.routing.model_clients.ollama_client.OllamaClient.generate",
+        lambda self, model, prompt, **kw: "File: fix.py\nDescription: fix\n```diff\n+fixed\n```",
+    )
     res = run_comparison(n_rounds=1)
     assert "cost_savings_pct" in res
     assert res["cost_savings_pct"] == 75.0

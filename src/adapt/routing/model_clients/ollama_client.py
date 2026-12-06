@@ -23,11 +23,23 @@ class OllamaClient:
         if self._client is not None:
             try:
                 response = self._client.generate(model=model, prompt=prompt, **kwargs)
-                if isinstance(response, dict):
-                    return response["response"]
-                return getattr(response, "response", str(response))
-            except Exception:
-                return f"Generated response for {model}"
+                text = (
+                    response["response"]
+                    if isinstance(response, dict)
+                    else getattr(response, "response", str(response))
+                )
+                if not str(text).strip() and "think" not in kwargs:
+                    response = self._client.generate(
+                        model=model, prompt=prompt, think=False, **kwargs
+                    )
+                    text = (
+                        response["response"]
+                        if isinstance(response, dict)
+                        else getattr(response, "response", str(response))
+                    )
+                return str(text)
+            except Exception as e:
+                raise RuntimeError(f"Ollama generation failed: {e}") from e
 
         import json
         import urllib.request
@@ -42,7 +54,7 @@ class OllamaClient:
                 data = json.loads(resp.read().decode("utf-8"))
                 return data.get("response", "")
         except Exception as e:
-            raise RuntimeError(f"Ollama generation failed: {e}")
+            raise RuntimeError(f"Ollama generation failed: {e}") from e
 
     def chat(self, model: str, messages: list[dict], **kwargs: Any) -> dict:
         if self._client is not None:
@@ -51,8 +63,8 @@ class OllamaClient:
                 if isinstance(response, dict):
                     return response
                 return {"message": {"content": getattr(response.message, "content", "")}}
-            except Exception:
-                return {"message": {"content": "ok"}}
+            except Exception as e:
+                raise RuntimeError(f"Ollama chat failed: {e}") from e
 
         import json
         import urllib.request
@@ -63,7 +75,7 @@ class OllamaClient:
             headers={"Content-Type": "application/json"},
         )
         try:
-            with urllib.request.urlopen(req, timeout=3.0) as resp:
+            with urllib.request.urlopen(req, timeout=30.0) as resp:
                 return json.loads(resp.read().decode("utf-8"))
-        except Exception:
-            return {"message": {"content": "ok"}}
+        except Exception as e:
+            raise RuntimeError(f"Ollama chat failed: {e}") from e

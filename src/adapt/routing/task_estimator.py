@@ -24,8 +24,13 @@ DEFAULT_COLD_START: tuple[float, float] = (0.3, 0.5)
 # stealth per record yet -- revisit once it does).
 _WARM_STEALTH_DEFAULT = 0.6
 
-# Cache for estimate results: (subtask, technique_id) -> (success_rate, stealth_multiplier)
-_estimate_cache: dict[tuple[str, str], tuple[float, float]] = {}
+# Cache for estimate results: (subtask, technique_id, tactic) -> (success_rate, stealth_multiplier)
+_estimate_cache: dict[tuple[str, str, str], tuple[float, float]] = {}
+
+
+def clear_cache() -> None:
+    """Invalidate the cached task estimates (e.g. when CSIM history changes)."""
+    _estimate_cache.clear()
 
 
 def estimate(subtask: str, technique: AttackTechnique) -> tuple[float, float]:
@@ -36,7 +41,7 @@ def estimate(subtask: str, technique: AttackTechnique) -> tuple[float, float]:
     """
     from adapt.memory.csim_store import query_similar
 
-    cache_key = (subtask, technique.technique_id)
+    cache_key = (subtask, technique.technique_id, technique.tactic)
     if cache_key in _estimate_cache:
         return _estimate_cache[cache_key]
 

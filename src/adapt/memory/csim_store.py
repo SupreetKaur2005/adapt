@@ -29,6 +29,16 @@ def _get_client():
     return _CLIENT
 
 
+def _invalidate_routing_caches() -> None:
+    from adapt.routing.cuv_calculator import clear_cache as clear_cuv_cache
+    from adapt.routing.model_router import clear_route_cache
+    from adapt.routing.task_estimator import clear_cache as clear_estimate_cache
+
+    clear_estimate_cache()
+    clear_cuv_cache()
+    clear_route_cache()
+
+
 def commit(exploit: ExploitAttempt, patch: dict) -> None:
     """Only ever called from a PASS verdict."""
     record = HistoricalRecord(exploit=exploit, patch=patch, outcome="PASS")
@@ -52,6 +62,7 @@ def commit(exploit: ExploitAttempt, patch: dict) -> None:
         "outcome": "PASS",
     }
     client.upsert(doc_id, vector, metadata)
+    _invalidate_routing_caches()
 
 
 SIMILARITY_THRESHOLD = 0.2
@@ -64,6 +75,7 @@ def clear() -> None:
     client = _get_client()
     client._items = {}
     client._save()
+    _invalidate_routing_caches()
 
 
 def query_similar(subtask: str, top_k: int = 5) -> list[HistoricalRecord]:

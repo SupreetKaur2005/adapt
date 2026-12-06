@@ -37,6 +37,18 @@ def tier_for_model(model_name: str) -> str:
     raise ValueError(f"model {model_name!r} not found in any tier")
 
 
+<<<<<<< Updated upstream
+=======
+# Cache for routing decisions: (subtask, technique_id, tactic) -> ModelHandle
+_route_cache: dict[tuple[str, str, str], ModelHandle] = {}
+
+
+def clear_route_cache() -> None:
+    """Invalidate cached routing decisions (e.g. when CSIM or registry changes)."""
+    _route_cache.clear()
+
+
+>>>>>>> Stashed changes
 def route(subtask: str, technique: AttackTechnique | None = None) -> ModelHandle:
     """Score every model across every tier via CUV and return the best handle.
 
@@ -60,6 +72,10 @@ def route(subtask: str, technique: AttackTechnique | None = None) -> ModelHandle
                 technique_id="UNKNOWN", name="unknown", tactic="discovery"
             )
 
+    cache_key = (subtask, technique.technique_id, technique.tactic)
+    if cache_key in _route_cache:
+        return _route_cache[cache_key]
+
     registry = load_registry()
     best_tier: str | None = None
     best_model: str | None = None
@@ -76,4 +92,6 @@ def route(subtask: str, technique: AttackTechnique | None = None) -> ModelHandle
     if best_tier is None or best_model is None:
         raise ValueError("no models found in model_registry.yaml")
 
-    return ModelHandle(tier=best_tier, model_name=best_model)
+    handle = ModelHandle(tier=best_tier, model_name=best_model)
+    _route_cache[cache_key] = handle
+    return handle

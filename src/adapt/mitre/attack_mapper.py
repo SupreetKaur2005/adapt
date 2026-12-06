@@ -20,6 +20,7 @@ _BUILTIN: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
     ("T1110", "Brute Force", "credential-access", ("brute force", "password spray", "password guessing", "credential stuffing")),
     ("T1555", "Credentials In Registry", "credential-access", ("registry", "credentials", "credman")),
     ("T1557", "Credentials From Password Stores", "credential-access", ("password stores", "chrome passwords", "firefox passwords")),
+    ("T1552", "Unsecured Credentials / SQLi Auth Bypass", "credential-access", ("sql injection", "sqli", "login query", "auth bypass", "authentication bypass", "database query")),
     # Lateral Movement
     ("T1021", "Remote Services", "lateral-movement", ("remote service", "smb", "winrm", "rdp", "psexec", "lateral movement", "remote execution")),
     ("T1550", "Use Alternate Authentication Material", "lateral-movement", ("pass the hash", "pass the ticket", "stolen token", "alternate authentication")),
