@@ -211,27 +211,89 @@ function stat(k,v){ return '<div class="stat"><div class="k">'+k+'</div><div cla
 function diffBlock(diff){ let o='<pre class="code">'; (diff||'').split('\n').forEach(l=>{
   const c=l.startsWith('+')&&!l.startsWith('+++')?'diff-add':(l.startsWith('-')&&!l.startsWith('---')?'diff-del':'');
   o+='<span class="'+c+'">'+esc(l)+'</span>\n'; }); return o+'</pre>'; }
+let chartState={chartDemo:{r:null,live:null,mode:'routing'},chartUse:{r:null,live:null,mode:'routing'}};
+function setChartMode(store,mode){
+  const st=chartState[store]; if(!st) return; st.mode=mode;
+  const elId=store==='chartDemo'?'demo-chart':'chart';
+  drawChart(elId,st.r,st.live,store);
+}
+function ensureChartTabs(el,store,r,liveData){
+  const card=el.parentElement; if(!card) return;
+  let bar=card.querySelector('.chart-tabs');
+  if(!bar){
+    bar=document.createElement('div'); bar.className='chart-tabs';
+    bar.style.cssText='display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap';
+    card.insertBefore(bar,el);
+    card.style.display='flex'; card.style.flexDirection='column';
+    el.style.flex='1'; el.style.minHeight='0';
+  }
+  const hasModels=r&&r.token_usage&&r.token_usage.per_model&&Object.keys(r.token_usage.per_model).length>0;
+  const hasLive=liveData&&!liveData.error;
+  const modes=[];
+  if(hasModels) modes.push(['routing','TOPAZ Routing']);
+  if(r) modes.push(['findings','Findings & Verdicts']);
+  if(hasLive) modes.push(['sqli','Live SQLi']);
+  if(!modes.length) modes.push(['findings','Verdicts']);
+  if(!modes.some(m=>m[0]===chartState[store].mode)) chartState[store].mode=modes[0][0];
+  bar.innerHTML=modes.map(([k,lbl])=>{
+    const act=chartState[store].mode===k;
+    return '<button type="button" onclick="setChartMode(\''+store+'\',\''+k+'\')" style="font-family:var(--mono);font-size:10px;padding:3px 8px;border-radius:4px;cursor:pointer;border:1px solid '+(act?'var(--blue)':'rgba(255,255,255,.12)')+';background:'+(act?'rgba(67,137,232,.18)':'transparent')+';color:'+(act?'#f1f2f0':'#9aa1ab')+'">'+lbl+'</button>';
+  }).join('');
+}
 function drawChart(id,r,liveData,store){ const el=document.getElementById(id); if(!el||typeof Chart==='undefined') return;
+  chartState[store].r=r; chartState[store].live=liveData;
+  ensureChartTabs(el,store,r,liveData);
   if(store==='chartDemo'&&chartDemo)chartDemo.destroy(); if(store==='chartUse'&&chartUse)chartUse.destroy();
-  const mono="'IBM Plex Mono',monospace"; let cfg;
-  if(liveData && !liveData.error){
-    // most useful view: the real SQLi before/after — how many records the query returned
+  const mono="'IBM Plex Mono',monospace";
+  const mode=chartState[store].mode;
+  let cfg;
+  if(mode==='routing'&&r&&r.token_usage&&r.token_usage.per_model){
+    const entries=Object.entries(r.token_usage.per_model);
+    const labels=entries.map(([m,s])=>m+' ('+(s.calls||0)+'x)');
+    const promptTok=entries.map(([,s])=>s.prompt_tokens||0);
+    const evalTok=entries.map(([,s])=>s.eval_tokens||0);
+    const secs=entries.map(([,s])=>Number(((s.duration_ns||0)/1e9).toFixed(1)));
     cfg={type:'bar',
-      data:{labels:['Normal (id=1)','Injection','Secured'],
+      data:{labels,datasets:[
+        {label:'Prompt tokens',data:promptTok,backgroundColor:'#4389E8',borderRadius:4,yAxisID:'y'},
+        {label:'Output tokens',data:evalTok,backgroundColor:'#48B982',borderRadius:4,yAxisID:'y'},
+        {label:'Latency (s)',data:secs,backgroundColor:'#C7923E',borderRadius:4,yAxisID:'y1'}
+      ]},
+      options:{responsive:true,maintainAspectRatio:false,
+        plugins:{legend:{position:'bottom',labels:{color:'#9aa1ab',boxWidth:10,padding:10,font:{family:mono,size:10}}},
+          title:{display:true,text:'TOPAZ Model Routing — Tokens & Latency',color:'#9aa1ab',font:{family:mono,size:10}}},
+        scales:{
+          x:{ticks:{color:'#9aa1ab',font:{family:mono,size:10}},grid:{display:false}},
+          y:{beginAtZero:true,position:'left',ticks:{color:'#5F656F',font:{family:mono,size:9}},grid:{color:'rgba(255,255,255,.06)'},
+            title:{display:true,text:'tokens',color:'#5F656F',font:{family:mono,size:9}}},
+          y1:{beginAtZero:true,position:'right',ticks:{color:'#C7923E',font:{family:mono,size:9}},grid:{drawOnChartArea:false},
+            title:{display:true,text:'seconds',color:'#C7923E',font:{family:mono,size:9}}}
+        }}};
+  } else if(mode==='sqli'&&liveData&&!liveData.error){
+    cfg={type:'bar',
+      data:{labels:['Normal (id=1)','Injection (unpatched)','Secured (0 rows = blocked)'],
         datasets:[{data:[liveData.baseline_rows,liveData.attack_rows,liveData.secure_mode_rows],
-          backgroundColor:['#5F656F','#E34D52','#48B982'],borderWidth:0,borderRadius:5,maxBarThickness:90}]},
+          backgroundColor:['#5F656F','#E34D52','#48B982'],borderWidth:0,borderRadius:5,maxBarThickness:80,minBarLength:4}]},
       options:{responsive:true,maintainAspectRatio:false,
         plugins:{legend:{display:false},
-          title:{display:true,text:'Live SQLi — records the query returned',color:'#9aa1ab',font:{family:mono,size:10}},
+          title:{display:true,text:'Live SQLi — records returned (lower = safer)',color:'#9aa1ab',font:{family:mono,size:10}},
           tooltip:{callbacks:{label:function(c){return c.parsed.y+' record(s)';}}}},
-        scales:{x:{ticks:{color:'#9aa1ab',font:{family:mono,size:10}},grid:{display:false}},
+        scales:{x:{ticks:{color:'#9aa1ab',font:{family:mono,size:9}},grid:{display:false}},
           y:{beginAtZero:true,ticks:{color:'#5F656F',precision:0,stepSize:1},grid:{color:'rgba(255,255,255,.06)'},
             title:{display:true,text:'records returned',color:'#5F656F',font:{family:mono,size:9}}}}}};
   } else {
-    const data=[(r&&r.passed)||0,(r&&r.blocked)||0,(r&&r.pivoted)||0]; if(data.every(function(x){return !x;})) data[2]=1;
-    cfg={type:'doughnut',
-      data:{labels:['Breached & patched (PASS)','Blocked by RoE / White (BLOCK)','Blue defended, Red rerouted (PIVOT)'],datasets:[{data,backgroundColor:['#48B982','#D5D6D3','#C7923E'],borderWidth:0}]},
-      options:{responsive:true,maintainAspectRatio:false,cutout:'72%',plugins:{legend:{position:'bottom',labels:{color:'#9aa1ab',boxWidth:10,padding:14,font:{family:mono,size:10}}}}}};
+    const vulns=(r&&r.vulnerabilities_found)||[];
+    const sev={CRITICAL:0,HIGH:0,MEDIUM:0,LOW:0};
+    vulns.forEach(v=>{ const k=(v.severity||'').toUpperCase(); if(k in sev) sev[k]++; });
+    const labels=['PASS','PIVOT','BLOCK','HIGH','MEDIUM'];
+    const data=[(r&&r.passed)||0,(r&&r.pivoted)||0,(r&&r.blocked)||0,sev.HIGH+sev.CRITICAL,sev.MEDIUM+sev.LOW];
+    cfg={type:'bar',
+      data:{labels,datasets:[{label:'Count',data,backgroundColor:['#48B982','#C7923E','#D5D6D3','#E34D52','#4389E8'],borderRadius:4,maxBarThickness:52}]},
+      options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,
+        plugins:{legend:{display:false},
+          title:{display:true,text:'Verdicts & Static Findings ('+vulns.length+' total)',color:'#9aa1ab',font:{family:mono,size:10}}},
+        scales:{x:{beginAtZero:true,ticks:{color:'#5F656F',precision:0,stepSize:1},grid:{color:'rgba(255,255,255,.06)'}},
+          y:{ticks:{color:'#9aa1ab',font:{family:mono,size:10}},grid:{display:false}}}}};
   }
   const ch=new Chart(el.getContext('2d'),cfg);
   if(store==='chartDemo')chartDemo=ch; else chartUse=ch;
