@@ -4,32 +4,32 @@
     "objective": "exploit SQL injection authentication bypass and patch the vulnerable query",
     "techniques_tested": 2,
     "blocked": 0,
-    "passed": 0,
-    "pivoted": 2,
-    "score": 0,
+    "passed": 2,
+    "pivoted": 0,
+    "score": 100,
     "token_usage": {
-      "calls": 11,
-      "prompt_tokens": 26795,
-      "eval_tokens": 5275,
-      "total_tokens": 32070,
-      "model_seconds": 1082.76,
-      "tokens_per_second": 4.9,
+      "calls": 8,
+      "prompt_tokens": 16106,
+      "eval_tokens": 1377,
+      "total_tokens": 17483,
+      "model_seconds": 624.33,
+      "tokens_per_second": 2.2,
       "per_model": {
         "qwen3.5": {
-          "calls": 5,
-          "prompt_tokens": 4421,
-          "eval_tokens": 687,
-          "duration_ns": 228229529200
+          "calls": 6,
+          "prompt_tokens": 8504,
+          "eval_tokens": 602,
+          "duration_ns": 400512470400
         },
         "qwen2.5-coder:7b": {
-          "calls": 6,
-          "prompt_tokens": 22374,
-          "eval_tokens": 4588,
-          "duration_ns": 854532753600
+          "calls": 2,
+          "prompt_tokens": 7602,
+          "eval_tokens": 775,
+          "duration_ns": 223818089100
         }
       }
     },
-    "elapsed_time": 1100.17,
+    "elapsed_time": 835.97,
     "vulnerabilities_found": [
       {
         "type": "Potential SQL injection via raw query (static hint)",
@@ -182,61 +182,78 @@
         "cwe_id": "CWE-89",
         "cvss_score": 9.5,
         "confirmed": false
+      },
+      {
+        "type": "Exploit Public-Facing Application (\" OR 1=1-- -)",
+        "path": "Target Program Analysis",
+        "severity": "CRITICAL",
+        "cwe_id": "CWE-89",
+        "cvss_score": 9.0,
+        "confirmed": true
+      },
+      {
+        "type": "Exploit Public-Facing Application (\"' UNION SELECT 1,2,3,password -- -\")",
+        "path": "Target Program Analysis",
+        "severity": "CRITICAL",
+        "cwe_id": "CWE-89",
+        "cvss_score": 9.0,
+        "confirmed": true
       }
     ],
     "graph_url": null,
     "remediations": [
-      "diff --git a/about.php b/about.php\n--- a/about.php\n+++ b/about.php\n@@ -12,7 +12,7 @@ $page[ 'body' ] .= \"\n \t</ul>\n \n \t<h2>Credits</h2>\n-\t<ul>\n-\t\t<li>Brooks Garrett: \" . dvwaExternalLinkUrlGet( 'http://brooksgarrett.com/','www.brooksgarrett.com' ) . \"</li>\n-\t\t<li>Craig</li>\n-\t\t<li>g0tmi1k: \" . dvwaExternalLinkUrlGet( 'https://blog.g0tmi1k.com/','g0tmi1k.com' ) . \"</li>\n-\t\t<li>Jamesr: \" . dvwaExternalLinkUrlGet( 'https://www.creativenucleus.com/','www.creativenucleus.com' ) . \"</li>\n-\t\t<li>Jason Jones</li>\n-\t\t<li>RandomStorm</li>\n-\t\t<li>Ryan Dewhurst: \" . dvwaExternalLinkUrlGet( 'https://wpscan.com/','wpscan.com' ) . \"</li>\n-\t\t<li>Shinkurt: \" . dvwaExternalLinkUrlGet( 'https://evil.blog/','evil.blog' ) . \"</li>\n-\t\t<li>Tedi Heriyanto: \" . dvwaExternalLinkUrlGet( 'http://tedi.heriyanto.net/','tedi.heriyanto.net' ) . \"</li>\n-\t\t<li>Tom Mackenzie</li>\n-\t\t<li>Robin Wood: \" . dvwaExternalLinkUrlGet( 'https://digi.ninja/','digi.ninja' ) . \"</li>\n-\t\t<li>Zhengyang Song: \" . dvwaExternalLinkUrlGet( 'https://github.com/songzy12/','songzy12' ) . \"</li>\n-\t</ul>\n+\t<ul>\n+\t\t<li>Brooks Garrett: <a href=\"http://brooksgarrett.com/\" target=\"_blank\">www.brooksgarrett.com</a></li>\n+\t\t<li>Craig</li>\n+\t\t<li>g0tmi1k: <a href=\"https://blog.g0tmi1k.com/\" target=\"_blank\">g0tmi1k.com</a></li>\n+\t\t<li>Jamesr: <a href=\"https://www.creativenucleus.com/\" target=\"_blank\">www.creativenucleus.com</a></li>\n+\t\t<li>Jason Jones</li>\n+\t\t<li>RandomStorm</li>\n+\t\t<li>Ryan Dewhurst: <a href=\"https://wpscan.com/\" target=\"_blank\">wpscan.com</a></li>\n+\t\t<li>Shinkurt: <a href=\"https://evil.blog/\" target=\"_blank\">evil.blog</a></li>\n+\t\t<li>Tedi Heriyanto: <a href=\"http://tedi.heriyanto.net/\" target=\"_blank\">tedi.heriyanto.net</a></li>\n+\t\t<li>Tom Mackenzie</li>\n+\t\t<li>Robin Wood: <a href=\"https://digi.ninja/\" target=\"_blank\">digi.ninja</a></li>\n+\t\t<li>Zhengyang Song: <a href=\"https://github.com/songzy12/\" target=\"_blank\">songzy12</a></li>\n+\t</ul>\n \n \t<h2>License</h2>\n \t<p>Damn Vulnerable Web Application (DVWA) is free software: you can redistribute it and/or modify",
-      "diff --git a/dvwa/includes/dvwaPage.inc.php b/dvwa/includes/dvwaPage.inc.php\n--- a/dvwa/includes/dvwaPage.inc.php\n+++ b/dvwa/includes/dvwaPage.inc.php\n@@ -279,6 +279,7 @@ function dvwaPageStartup( $require_login = array() ) {\n     }\n \n     // Check if the user is authenticated\n+    if (in_array('authenticated', $require_login) && !dvwaIsAuthenticated()) {\n         dvwaRedirect( 'login.php' );\n     }\n }"
+      "@@ -12,10 +12,10 @@\n \t\t\t// Get input\n \t\t\t$id = $_SESSION[ 'id' ];\n \n-\t\t\t$query  = \"SELECT first_name, last_name FROM users WHERE user_id = '$id' LIMIT 1;\";\n+\t\t\t$query  = \"SELECT first_name, last_name FROM users WHERE user_id = :id LIMIT 1;\";\n \t\t\t$result = mysqli_query($GLOBALS[\"___mysqli_ston\"], $query ) or die( '<pre>Something went wrong.</pre>' );\n \n-\t\t\t// Get results\n+\t\t\t$stmt = $GLOBALS[\"___mysqli_ston\"]->prepare($query);\n+\t\t\t$stmt->bindParam(':id', $id, PDO::PARAM_INT);\n+\t\t\t$stmt->execute();\n+\t\t\t$result = $stmt->get_result();\n+\n+\t\t\twhile( $row = $result->fetch_assoc() ) {\n+\t\t\t\t// Get values\n+\t\t\t\t$first = $row[\"first_name\"];\n+\t\t\t\t$last  = $row[\"last_name\"];\n+\n+\t\t\t\t// Feedback for end user\n+\t\t\t\t$html .= \"<pre>ID: {$id}<br />First name: {$first}<br />Surname: {$last}</pre>\";\n+\t\t\t}\n+\n \t\t\t((is_null($___mysqli_res = mysqli_close($GLOBALS[\"___mysqli_ston\"]))) ? false : $___mysqli_res);\t\t\n \t\t\tbreak;\n \t\tcase SQLITE:\n \t\t\tglobal $sqlite_db_connection;",
+      "@@ -16,16 +16,20 @@\n \t\tcase MYSQL:\n \t\t\t// Check database\n-\t\t\t$query  = \"SELECT first_name, last_name FROM users WHERE user_id = '$id';\";\n+\t\t\t$query  = \"SELECT first_name, last_name FROM users WHERE user_id = :id;\";\n \t\t\t$result = mysqli_query($GLOBALS[\"___mysqli_ston\"],  $query ) or die( '<pre>' . ((is_object($GLOBALS[\"___mysqli_ston\"])) ? mysqli_error($GLOBALS[\"___mysqli_ston\"]) : (($___mysqli_res = mysqli_connect_error()) ? $___mysqli_res : false)) . '</pre>' );\n \n \t\t\t// Get results\n \t\t\twhile( $row = mysqli_fetch_assoc( $result ) ) {\n \t\t\t\t// Get values\n \t\t\t\t$first = $row[\"first_name\"];\n \t\t\t\t$last  = $row[\"last_name\"];\n \n \t\t\t\t// Feedback for end user\n-\t\t\t\t$html .= \"<pre>ID: {$id}<br />First name: {$first}<br />Surname: {$last}</pre>\";\n+\t\t\t\t$html .= \"<pre>ID: {$row['user_id']}<br />First name: {$first}<br />Surname: {$last}</pre>\";\n \t\t\t}\n \n-\t\t\tmysqli_close($GLOBALS[\"___mysqli_ston\"]);\n+\t\t\tbreak;\n+\t\tcase SQLITE:\n+\t\t\tglobal $sqlite_db_connection;\n+\t\t\t$data = $db->prepare( 'SELECT first_name, last_name FROM users WHERE user_id = (:id) LIMIT 1;' );\n+\t\t\t$data->bindParam( ':id', $id, PDO::PARAM_INT );\n+\t\t\t$data->execute();\n+\t\t\t$row = $data->fetch();\n+\t\t\tif($row){\n+\t\t\t\t$html .= \"<pre>ID: {$row['user_id']}<br />First name: {$row['first_name']}<br />Surname: {$row['last_name']}</pre>\";\n+\t\t\t}\n \t\t}"
     ],
     "snort_rules": [
-      "alert http $HTTP_SERVER_PORT -> $HOME_NET http uri \"/admin.php?section=helpdesk&view=incident-detail&id=1&uid=admin&password=flaggeduser\" msg:\"ET EXPLOIT Public-Facing Application: Hardcoded Admin Credentials Detected\" category:1/9 Attack-Class-2-Spoofing sid:1000542 rev:1",
-      "option depth_override: 1;\nalert http $EXTERNAL_NET any -> $HOME_NET any (msg:\"ET EXPLOIT Public-Facing Application Suspicious Path Parameter Mutation\"; flow:to_server,established; pcre:\"/(?:&)?section=helpdesk(?:&)?view=incident-detail(?:&)?id=\\d+(?:&)?uid=(?:[^&]+)&?password=flaggeduser(?::#.*|$)/i\"; content:\"|3C 2F 61 64 6D 69 6E 20 70 68 65 70|\"; nocase; depth:10; threshold:type set, track by_src,count 1,seconds 300; classtype:trojan-activity; sid:1000001; rev:1;)"
+      "action: pass, threshold: any, max-captures: 3\nrule 5: packet, ip_proto: tcp, content:\"|4F|R\", depth: 10, offset: 2, nocase; content:\"|20|R|20|1|=|23|R|1|=\", within: 32; content:\"|-|45|R|45| \" within: 32; flow: to_server; sid: 2047001; rev: 0; classtype: attack-activity; severity: 3; msg: SQL Injection Attempt Detected\";\n\ncontent:\" OR 1=1--\" within: 10;\nflow:to_server,established;\nhttp_client_bad_method_or_null_byte;\nmsg:\"SQLi: Boolean-based blind SQL injection attempt (OR 1=1--) detected in HTTP URI\";\nsid:2047001|",
+      "alert http $HOME_NET any -> $EXTERNAL_NET any (msg:\"UNION SELECT SQL Injection Attempt\"; flow:to_server,established; content:\"UNION SELECT 1,2,3,password -- -\"; http_uri; nocase; classtype:sqli; sid:1000001; rev:1;)"
     ],
     "history": [
       {
         "round": 1,
-        "verdict": "PIVOT",
-        "reason": "Red breached but Blue could not remediate after retries - rerouting Red",
+        "verdict": "PASS",
+        "reason": "Red success and Blue remediation were verified",
         "red": {
           "success": true,
           "technique": "Exploit Public-Facing Application",
           "technique_id": "T1190",
-          "payload": "/admin.php?section=helpdesk&view=incident-detail&id=1&uid=admin&password=flaggeduser",
+          "payload": "\" OR 1=1-- -",
           "model": "qwen3.5"
         },
         "blue": {
-          "success": false,
-          "patch_file": "/about.php",
-          "patch_diff": "diff --git a/about.php b/about.php\n--- a/about.php\n+++ b/about.php\n@@ -12,7 +12,7 @@ $page[ 'body' ] .= \"\n \t</ul>\n \n \t<h2>Credits</h2>\n-\t<ul>\n-\t\t<li>Brooks Garrett: \" . dvwaExternalLinkUrlGet( 'http://brooksgarrett.com/','www.brooksgarrett.com' ) . \"</li>\n-\t\t<li>Craig</li>\n-\t\t<li>g0tmi1k: \" . dvwaExternalLinkUrlGet( 'https://blog.g0tmi1k.com/','g0tmi1k.com' ) . \"</li>\n-\t\t<li>Jamesr: \" . dvwaExternalLinkUrlGet( 'https://www.creativenucleus.com/','www.creativenucleus.com' ) . \"</li>\n-\t\t<li>Jason Jones</li>\n-\t\t<li>RandomStorm</li>\n-\t\t<li>Ryan Dewhurst: \" . dvwaExternalLinkUrlGet( 'https://wpscan.com/','wpscan.com' ) . \"</li>\n-\t\t<li>Shinkurt: \" . dvwaExternalLinkUrlGet( 'https://evil.blog/','evil.blog' ) . \"</li>\n-\t\t<li>Tedi Heriyanto: \" . dvwaExternalLinkUrlGet( 'http://tedi.heriyanto.net/','tedi.heriyanto.net' ) . \"</li>\n-\t\t<li>Tom Mackenzie</li>\n-\t\t<li>Robin Wood: \" . dvwaExternalLinkUrlGet( 'https://digi.ninja/','digi.ninja' ) . \"</li>\n-\t\t<li>Zhengyang Song: \" . dvwaExternalLinkUrlGet( 'https://github.com/songzy12/','songzy12' ) . \"</li>\n-\t</ul>\n+\t<ul>\n+\t\t<li>Brooks Garrett: <a href=\"http://brooksgarrett.com/\" target=\"_blank\">www.brooksgarrett.com</a></li>\n+\t\t<li>Craig</li>\n+\t\t<li>g0tmi1k: <a href=\"https://blog.g0tmi1k.com/\" target=\"_blank\">g0tmi1k.com</a></li>\n+\t\t<li>Jamesr: <a href=\"https://www.creativenucleus.com/\" target=\"_blank\">www.creativenucleus.com</a></li>\n+\t\t<li>Jason Jones</li>\n+\t\t<li>RandomStorm</li>\n+\t\t<li>Ryan Dewhurst: <a href=\"https://wpscan.com/\" target=\"_blank\">wpscan.com</a></li>\n+\t\t<li>Shinkurt: <a href=\"https://evil.blog/\" target=\"_blank\">evil.blog</a></li>\n+\t\t<li>Tedi Heriyanto: <a href=\"http://tedi.heriyanto.net/\" target=\"_blank\">tedi.heriyanto.net</a></li>\n+\t\t<li>Tom Mackenzie</li>\n+\t\t<li>Robin Wood: <a href=\"https://digi.ninja/\" target=\"_blank\">digi.ninja</a></li>\n+\t\t<li>Zhengyang Song: <a href=\"https://github.com/songzy12/\" target=\"_blank\">songzy12</a></li>\n+\t</ul>\n \n \t<h2>License</h2>\n \t<p>Damn Vulnerable Web Application (DVWA) is free software: you can redistribute it and/or modify",
-          "description": "Fix SQL injection vulnerability in database query",
-          "yara": "rule T1190_ExploitPublicFacingApplication_AuthenticatedUser {\n    meta:\n        description = \"Detects exploitation of public-facing application with hardcoded admin credentials\"\n        author = \"Blue Team Detection System\"\n        reference = \"MITRE ATT&CK: T1190 (Exploit Public-Facing Application)\"\n        technique_id = \"T1190\"\n        tactic = \"Initial Access\"\n\n    strings:\n        $payload_path = \"/admin.php?section=helpdesk&view=incident-detail\"\n        $param_id = \"id=1\"\n        $param_uid = \"uid=admin\"\n        $param_pw = \"password=flaggeduser\"\n\n    condition:\n        all of them at offset 0",
-          "snort": "alert http $HTTP_SERVER_PORT -> $HOME_NET http uri \"/admin.php?section=helpdesk&view=incident-detail&id=1&uid=admin&password=flaggeduser\" msg:\"ET EXPLOIT Public-Facing Application: Hardcoded Admin Credentials Detected\" category:1/9 Attack-Class-2-Spoofing sid:1000542 rev:1",
-          "verification_detail": "php syntax error (dvwa container): PHP Parse error:  syntax error, unexpected '<', expecting end of file in - on line 12"
+          "success": true,
+          "patch_file": "vulnerabilities/sqli/source/high.php",
+          "patch_diff": "@@ -12,10 +12,10 @@\n \t\t\t// Get input\n \t\t\t$id = $_SESSION[ 'id' ];\n \n-\t\t\t$query  = \"SELECT first_name, last_name FROM users WHERE user_id = '$id' LIMIT 1;\";\n+\t\t\t$query  = \"SELECT first_name, last_name FROM users WHERE user_id = :id LIMIT 1;\";\n \t\t\t$result = mysqli_query($GLOBALS[\"___mysqli_ston\"], $query ) or die( '<pre>Something went wrong.</pre>' );\n \n-\t\t\t// Get results\n+\t\t\t$stmt = $GLOBALS[\"___mysqli_ston\"]->prepare($query);\n+\t\t\t$stmt->bindParam(':id', $id, PDO::PARAM_INT);\n+\t\t\t$stmt->execute();\n+\t\t\t$result = $stmt->get_result();\n+\n+\t\t\twhile( $row = $result->fetch_assoc() ) {\n+\t\t\t\t// Get values\n+\t\t\t\t$first = $row[\"first_name\"];\n+\t\t\t\t$last  = $row[\"last_name\"];\n+\n+\t\t\t\t// Feedback for end user\n+\t\t\t\t$html .= \"<pre>ID: {$id}<br />First name: {$first}<br />Surname: {$last}</pre>\";\n+\t\t\t}\n+\n \t\t\t((is_null($___mysqli_res = mysqli_close($GLOBALS[\"___mysqli_ston\"]))) ? false : $___mysqli_res);\t\t\n \t\t\tbreak;\n \t\tcase SQLITE:\n \t\t\tglobal $sqlite_db_connection;",
+          "description": "Use prepared statements to prevent SQL injection.",
+          "yara": "rule T1190_Exploit_Public_Facing_Application_SQLi {\n    meta:\n        author = \"BlueTeam\"\n        description = \"Detects SQL injection payload associated with Exploit Public-Facing Application (T1190)\"\n        technique_id = \"T1190\"\n        tactic = \"initial-access\"\n        timestamp = 1710000000\n\n    strings:\n        $payload = '\" OR 1=1-- -' fullword\n\n    condition:\n        uint16 at start of $payload\n}",
+          "snort": "action: pass, threshold: any, max-captures: 3\nrule 5: packet, ip_proto: tcp, content:\"|4F|R\", depth: 10, offset: 2, nocase; content:\"|20|R|20|1|=|23|R|1|=\", within: 32; content:\"|-|45|R|45| \" within: 32; flow: to_server; sid: 2047001; rev: 0; classtype: attack-activity; severity: 3; msg: SQL Injection Attempt Detected\";\n\ncontent:\" OR 1=1--\" within: 10;\nflow:to_server,established;\nhttp_client_bad_method_or_null_byte;\nmsg:\"SQLi: Boolean-based blind SQL injection attempt (OR 1=1--) detected in HTTP URI\";\nsid:2047001|",
+          "verification_detail": "unified diff applied and syntax-verified (php syntax ok (dvwa container))"
         }
       },
       {
         "round": 2,
-        "verdict": "PIVOT",
-        "reason": "Red breached but Blue could not remediate after retries - rerouting Red",
+        "verdict": "PASS",
+        "reason": "Red success and Blue remediation were verified",
         "red": {
           "success": true,
           "technique": "Exploit Public-Facing Application",
           "technique_id": "T1190",
-          "payload": "/admin.php?section=helpdesk&view=incident-detail&id=1&uid=admin&password=flaggeduser  # mutated-variant (no Atomic Red Team seed available yet)",
+          "payload": "\"' UNION SELECT 1,2,3,password -- -\"",
           "model": "qwen3.5"
         },
         "blue": {
-          "success": false,
-          "patch_file": "dvwa/includes/dvwaPage.inc.php",
-          "patch_diff": "diff --git a/dvwa/includes/dvwaPage.inc.php b/dvwa/includes/dvwaPage.inc.php\n--- a/dvwa/includes/dvwaPage.inc.php\n+++ b/dvwa/includes/dvwaPage.inc.php\n@@ -279,6 +279,7 @@ function dvwaPageStartup( $require_login = array() ) {\n     }\n \n     // Check if the user is authenticated\n+    if (in_array('authenticated', $require_login) && !dvwaIsAuthenticated()) {\n         dvwaRedirect( 'login.php' );\n     }\n }",
-          "description": "Correct syntax error and ensure proper handling of user input.",
-          "yara": "rule Exploit_Public_Facing_Application_Admin {\n    meta:\n        description = \"Detects exploitation of public-facing admin application with hardcoded credentials\"\n        technique_id = \"T1190\"\n        tactic = \"initial-access\"\n        created_by = \"Blue Team Detection System\"\n\n    strings:\n        $path = \"/admin.php\"\n        $section = \"section=helpdesk\"\n        $view = \"view=incident-detail\"\n        $id = \"id=1\"\n        $uid = \"uid=admin\"\n        $pwd = \"password=flaggeduser\"\n        $comment = \"# mutated-variant\"\n\n    condition:\n        uint16 at offset 0 of $path and \n        uint16 at offset 8 of $section and \n        uint16 at offset 27 of $view and \n        uint16 at offset 53 of $id and \n        uint16 at offset 59 of $uid and \n        uint16 at offset 69 of $pwd and \n        uint16 at offset 89 of $comment",
-          "snort": "option depth_override: 1;\nalert http $EXTERNAL_NET any -> $HOME_NET any (msg:\"ET EXPLOIT Public-Facing Application Suspicious Path Parameter Mutation\"; flow:to_server,established; pcre:\"/(?:&)?section=helpdesk(?:&)?view=incident-detail(?:&)?id=\\d+(?:&)?uid=(?:[^&]+)&?password=flaggeduser(?::#.*|$)/i\"; content:\"|3C 2F 61 64 6D 69 6E 20 70 68 65 70|\"; nocase; depth:10; threshold:type set, track by_src,count 1,seconds 300; classtype:trojan-activity; sid:1000001; rev:1;)",
-          "verification_detail": "php syntax error (dvwa container): PHP Parse error:  syntax error, unexpected end of file in - on line 285"
+          "success": true,
+          "patch_file": "vulnerabilities/sqli/source/low.php",
+          "patch_diff": "@@ -16,16 +16,20 @@\n \t\tcase MYSQL:\n \t\t\t// Check database\n-\t\t\t$query  = \"SELECT first_name, last_name FROM users WHERE user_id = '$id';\";\n+\t\t\t$query  = \"SELECT first_name, last_name FROM users WHERE user_id = :id;\";\n \t\t\t$result = mysqli_query($GLOBALS[\"___mysqli_ston\"],  $query ) or die( '<pre>' . ((is_object($GLOBALS[\"___mysqli_ston\"])) ? mysqli_error($GLOBALS[\"___mysqli_ston\"]) : (($___mysqli_res = mysqli_connect_error()) ? $___mysqli_res : false)) . '</pre>' );\n \n \t\t\t// Get results\n \t\t\twhile( $row = mysqli_fetch_assoc( $result ) ) {\n \t\t\t\t// Get values\n \t\t\t\t$first = $row[\"first_name\"];\n \t\t\t\t$last  = $row[\"last_name\"];\n \n \t\t\t\t// Feedback for end user\n-\t\t\t\t$html .= \"<pre>ID: {$id}<br />First name: {$first}<br />Surname: {$last}</pre>\";\n+\t\t\t\t$html .= \"<pre>ID: {$row['user_id']}<br />First name: {$first}<br />Surname: {$last}</pre>\";\n \t\t\t}\n \n-\t\t\tmysqli_close($GLOBALS[\"___mysqli_ston\"]);\n+\t\t\tbreak;\n+\t\tcase SQLITE:\n+\t\t\tglobal $sqlite_db_connection;\n+\t\t\t$data = $db->prepare( 'SELECT first_name, last_name FROM users WHERE user_id = (:id) LIMIT 1;' );\n+\t\t\t$data->bindParam( ':id', $id, PDO::PARAM_INT );\n+\t\t\t$data->execute();\n+\t\t\t$row = $data->fetch();\n+\t\t\tif($row){\n+\t\t\t\t$html .= \"<pre>ID: {$row['user_id']}<br />First name: {$row['first_name']}<br />Surname: {$row['last_name']}</pre>\";\n+\t\t\t}\n \t\t}",
+          "description": "Fix SQL injection vulnerability by using parameterized queries.",
+          "yara": "rule SQL_Injection_UnionSelect {\n    meta:\n        description = \"Detects SQL injection payload using UNION SELECT to extract password\"\n        technique_id = \"T1190\"\n        technique_name = \"Exploit Public-Facing Application\"\n        tactic = \"initial-access\"\n        author = \"Blue Team\"\n        reference = \"https://attack.mitre.org/techniques/T1190/\"\n\n    strings:\n        $payload_part1 = \"' UNION SELECT 1,2,3,password -- -\" nocase\n        $payload_short = \"' UNION SELECT\" nocase\n        $table_name = password\n\n    condition:\n        uint16 at offset 0 of file == 0 or (uint16 at offset 0 of file != 0 and ($payload_part1 or $payload_short)) and $table_name",
+          "snort": "alert http $HOME_NET any -> $EXTERNAL_NET any (msg:\"UNION SELECT SQL Injection Attempt\"; flow:to_server,established; content:\"UNION SELECT 1,2,3,password -- -\"; http_uri; nocase; classtype:sqli; sid:1000001; rev:1;)",
+          "verification_detail": "unified diff applied and syntax-verified (php syntax ok (dvwa container))"
         }
       }
-    ]
+    ],
+    "live_attack": null
   },
   "logs": [
     "Initializing sandbox environment...",
@@ -247,6 +264,8 @@
     "Initializing A.D.A.P.T Orchestrator...",
     "Running Red Team vs Blue Team simulation (2 rounds)...",
     "White Team: Rules-of-Engagement contract active (governance ON).",
+    "Booting isolated php sandbox container for live HTTP verification...",
+    "Live container probe skipped (no runnable HTTP entrypoint or Docker unavailable).",
     "Simulation completed successfully.",
     "Sandbox environment reset."
   ],

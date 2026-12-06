@@ -198,7 +198,7 @@ def start_target_container(
         stop_target_container(TargetContainer(cid, base_url, stack, internal_port, image_tag))
         return None
     except Exception:
-        if cid:
+        if cid != "" or image_tag is not None:
             stop_target_container(TargetContainer(cid, "", stack, internal_port, image_tag))
         return None
 

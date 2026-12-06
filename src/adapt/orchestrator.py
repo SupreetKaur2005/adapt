@@ -175,7 +175,7 @@ def _lint_patched(patched: str, language: str) -> tuple[bool | None, str]:
             "javascript": ("node", ["--check"], ".js"),
             "typescript": ("node", ["--check"], ".js"),
         }.get(language, (None, None, None))
-        if not tool:
+        if not tool or args is None:
             return None, f"no syntax checker for {language}"
         if shutil.which(tool) is None:
             if tool == "php" and shutil.which("docker") is not None:
@@ -214,6 +214,30 @@ def _lint_patched(patched: str, language: str) -> tuple[bool | None, str]:
         return None, f"syntax check skipped: {e}"
 
 
+def _extract_patched_section(target_src: str, patched: str, file_path: str) -> str:
+    """When target_src is an aggregated multi-file bundle (# --- <path> ---),
+    extract only the single modified file section for syntax checking."""
+    marker_re = re.compile(r"(?m)^# --- (.+?) ---\r?\n")
+    matches = list(marker_re.finditer(patched))
+    if not matches:
+        return patched
+    orig_matches = list(marker_re.finditer(target_src))
+    norm_target = file_path.replace("\\", "/").lstrip("./")
+    for idx, m in enumerate(matches):
+        sec_name = m.group(1).strip().replace("\\", "/").lstrip("./")
+        start = m.end()
+        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(patched)
+        sec_body = patched[start:end]
+        if norm_target and (sec_name == norm_target or sec_name.endswith("/" + norm_target) or norm_target.endswith("/" + sec_name)):
+            return sec_body
+        if idx < len(orig_matches):
+            o_start = orig_matches[idx].end()
+            o_end = orig_matches[idx + 1].start() if idx + 1 < len(orig_matches) else len(target_src)
+            if sec_body != target_src[o_start:o_end]:
+                return sec_body
+    return patched
+
+
 def _verify_patch(target_src: str, patch: Any, language: str | None = None) -> tuple[bool, str]:
     """Verify that a synthesized patch is non-empty, non-placeholder, and valid.
 
@@ -238,7 +262,8 @@ def _verify_patch(target_src: str, patch: Any, language: str | None = None) -> t
     if removed >= 5 and added <= removed / 3:
         return False, "patch removes code without an adequate replacement"
     lang = language or _detect_language(target_src, getattr(patch, "file_path", "") or "")
-    ok, detail = _lint_patched(patched, lang)
+    lint_target = _extract_patched_section(target_src, patched, getattr(patch, "file_path", "") or "")
+    ok, detail = _lint_patched(lint_target, lang)
     if ok is False:
         return False, detail
     return True, f"unified diff applied and syntax-verified ({detail})"
@@ -482,12 +507,15 @@ class Orchestrator:
                 if patch_valid:
                     break
                 feedback = verify_reason
-            self.state.remediations.append(patch.diff)
+            patch_file = patch.file_path if patch is not None else ""
+            patch_diff = patch.diff if patch is not None else ""
+            patch_desc = patch.description if patch is not None else ""
+            self.state.remediations.append(patch_diff)
             audit_record(
                 {
                     "step": "patch_synthesizer",
                     "round": r,
-                    "file_path": patch.file_path,
+                    "file_path": patch_file,
                     "attempts": patch_attempts,
                     "verified": patch_valid,
                 },
@@ -515,9 +543,9 @@ class Orchestrator:
                 "round_number": r,
                 "success": bool(patch_valid and (not criteria or verified_criteria)),
                 "patch": {
-                    "file_path": patch.file_path,
-                    "diff": patch.diff,
-                    "description": patch.description,
+                    "file_path": patch_file,
+                    "diff": patch_diff,
+                    "description": patch_desc,
                 },
                 "yara": yara,
                 "snort": snort,

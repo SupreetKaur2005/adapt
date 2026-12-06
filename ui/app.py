@@ -83,8 +83,7 @@ def _detect_stack(root_dir):
 
 
 def _aggregate_source(root_dir, stack="unknown"):
-    """Concatenate source, leading with the dominant stack's files, bounded so
-    the prompt fits the model context window."""
+    """Concatenate source, prioritizing security-relevant files in the dominant stack."""
     stack_exts = {
         "python": ("*.py",), "node": ("*.js", "*.ts"), "php": ("*.php",),
         "ruby": ("*.rb",), "go": ("*.go",), "java": ("*.java",), "web": ("*.html", "*.js"),
@@ -92,11 +91,20 @@ def _aggregate_source(root_dir, stack="unknown"):
     primary = stack_exts.get(stack, ())
     allpat = ("*.py", "*.js", "*.ts", "*.php", "*.html", "*.rb", "*.go", "*.java")
     ordered = list(primary) + [e for e in allpat if e not in primary]
+
+    def _priority(path: str) -> tuple[int, str]:
+        low = path.replace("\\", "/").lower()
+        for idx, kw in enumerate(("sqli", "login", "auth", "exec", "xss", "upload", "db", "query", "admin", "app", "main", "server")):
+            if kw in low:
+                return (idx, low)
+        return (99, low)
+
     code = ""
     MAX_TOTAL = 12000
     PER_FILE = 4000
     for pattern in ordered:
-        for file in glob.glob(os.path.join(root_dir, "**", pattern), recursive=True):
+        files = sorted(glob.glob(os.path.join(root_dir, "**", pattern), recursive=True), key=_priority)
+        for file in files:
             try:
                 with open(file, 'r', encoding='utf-8', errors='ignore') as f:
                     chunk = f.read()
