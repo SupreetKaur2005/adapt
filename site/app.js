@@ -169,10 +169,18 @@ function renderFullReport(r, els, liveData){
   // RED
   h+='<div class="teampanel red"><h4><span class="team-dot" style="background:var(--red)"></span>Red Team &mdash; offense</h4>';
   if(liveData && !liveData.error){
-    h+='<p style="color:var(--text2)"><span class="badge badge-success">VERIFIED LIVE</span> Real SQL-injection against the running target:</p>'+
-       '<table class="rpt"><tr><th>Request</th><th>Records</th><th>Verdict</th></tr>'+
-       '<tr><td>Normal (id=1)</td><td>'+liveData.baseline_rows+'</td><td>baseline</td></tr>'+
-       '<tr><td>Injection <code>'+esc(liveData.payload)+'</code></td><td>'+liveData.attack_rows+'</td><td><span class="badge badge-critical">'+(liveData.exploited?'EXPLOITED':'safe')+'</span></td></tr></table>';
+    if(liveData.mode==='generic_container'){
+      h+='<p style="color:var(--text2)"><span class="badge badge-success">VERIFIED LIVE (CONTAINER)</span> Probed isolated target container at <code>'+esc(liveData.target||'')+'</code>:</p>'+
+         (liveData.exploited
+           ? '<table class="rpt"><tr><th>Vector</th><th>Route / Param</th><th>Payload</th><th>Verdict</th></tr>'+
+             '<tr><td>'+esc((liveData.kind||'').toUpperCase())+'</td><td><code>'+esc(liveData.route||'/')+'?'+esc(liveData.param||'')+'</code></td><td><code>'+esc(liveData.payload||'')+'</code></td><td><span class="badge badge-critical">EXPLOITED (HTTP '+liveData.attack_status+')</span></td></tr></table>'
+           : '<p style="color:var(--muted)">Tested '+esc(liveData.routes_tested||0)+' route(s) &mdash; no live HTTP exploit triggered.</p>');
+    } else {
+      h+='<p style="color:var(--text2)"><span class="badge badge-success">VERIFIED LIVE</span> Real SQL-injection against the running target:</p>'+
+         '<table class="rpt"><tr><th>Request</th><th>Records</th><th>Verdict</th></tr>'+
+         '<tr><td>Normal (id=1)</td><td>'+liveData.baseline_rows+'</td><td>baseline</td></tr>'+
+         '<tr><td>Injection <code>'+esc(liveData.payload)+'</code></td><td>'+liveData.attack_rows+'</td><td><span class="badge badge-critical">'+(liveData.exploited?'EXPLOITED':'safe')+'</span></td></tr></table>';
+    }
   }
   hist.forEach(x=>{ const rd=x.red||{};
     h+='<div style="margin:.6rem 0"><strong>Round '+x.round+'</strong> &middot; '+esc(rd.technique_id||'')+' '+esc(rd.technique||'')+(rd.model?' &middot; <span class="pill">'+esc(rd.model)+'</span>':'');
@@ -181,7 +189,12 @@ function renderFullReport(r, els, liveData){
   // BLUE
   h+='<div class="teampanel blue"><h4><span class="team-dot" style="background:var(--blue)"></span>Blue Team &mdash; defense</h4>';
   if(liveData && !liveData.error){
-    h+='<p style="color:var(--text2)"><span class="badge badge-success">VERIFIED LIVE</span> Same payload re-tested against the secured target: '+liveData.secure_mode_rows+' records &rarr; <span class="badge '+(liveData.defended_by_secure_mode?'badge-success':'badge-critical')+'">'+(liveData.defended_by_secure_mode?'DEFENDED':'vulnerable')+'</span></p>';
+    if(liveData.mode==='generic_container'){
+      const def=!!liveData.defended_by_patch;
+      h+='<p style="color:var(--text2)"><span class="badge badge-success">VERIFIED LIVE (CONTAINER)</span> Post-patch re-test inside isolated container &rarr; <span class="badge '+(def?'badge-success':'badge-critical')+'">'+(def?'DEFENDED':'still vulnerable')+'</span></p>';
+    } else {
+      h+='<p style="color:var(--text2)"><span class="badge badge-success">VERIFIED LIVE</span> Same payload re-tested against the secured target: '+liveData.secure_mode_rows+' records &rarr; <span class="badge '+(liveData.defended_by_secure_mode?'badge-success':'badge-critical')+'">'+(liveData.defended_by_secure_mode?'DEFENDED':'vulnerable')+'</span></p>';
+    }
   }
   h+='<p style="color:var(--muted);font-size:.82rem">Patches and detection rules below are auto-generated proposals from the local model &mdash; review before shipping.</p>';
   hist.forEach(x=>{ const bl=x.blue||{}; if(!bl) return;
@@ -270,17 +283,21 @@ function drawChart(id,r,liveData,store){ const el=document.getElementById(id); i
             title:{display:true,text:'seconds',color:'#C7923E',font:{family:mono,size:9}}}
         }}};
   } else if(mode==='sqli'&&liveData&&!liveData.error){
+    const isGeneric=liveData.mode==='generic_container';
+    const sqLabels=isGeneric?['Baseline','Attack ('+(liveData.kind||'probe')+')','After Patch']:['Normal (id=1)','Injection (unpatched)','Secured (0 rows = blocked)'];
+    const sqData=isGeneric?[0,liveData.exploited?1:0,(liveData.exploited&&!liveData.defended_by_patch)?1:0]:[liveData.baseline_rows,liveData.attack_rows,liveData.secure_mode_rows];
+    const sqTitle=isGeneric?'Live Container Probe — exploit status (1 = breached, 0 = safe)':'Live SQLi — records returned (lower = safer)';
     cfg={type:'bar',
-      data:{labels:['Normal (id=1)','Injection (unpatched)','Secured (0 rows = blocked)'],
-        datasets:[{data:[liveData.baseline_rows,liveData.attack_rows,liveData.secure_mode_rows],
+      data:{labels:sqLabels,
+        datasets:[{data:sqData,
           backgroundColor:['#5F656F','#E34D52','#48B982'],borderWidth:0,borderRadius:5,maxBarThickness:80,minBarLength:4}]},
       options:{responsive:true,maintainAspectRatio:false,
         plugins:{legend:{display:false},
-          title:{display:true,text:'Live SQLi — records returned (lower = safer)',color:'#9aa1ab',font:{family:mono,size:10}},
-          tooltip:{callbacks:{label:function(c){return c.parsed.y+' record(s)';}}}},
+          title:{display:true,text:sqTitle,color:'#9aa1ab',font:{family:mono,size:10}},
+          tooltip:{callbacks:{label:function(c){return isGeneric?(c.parsed.y?'EXPLOITED':'SAFE / BLOCKED'):(c.parsed.y+' record(s)');}}}},
         scales:{x:{ticks:{color:'#9aa1ab',font:{family:mono,size:9}},grid:{display:false}},
           y:{beginAtZero:true,ticks:{color:'#5F656F',precision:0,stepSize:1},grid:{color:'rgba(255,255,255,.06)'},
-            title:{display:true,text:'records returned',color:'#5F656F',font:{family:mono,size:9}}}}}};
+            title:{display:true,text:isGeneric?'breach (0/1)':'records returned',color:'#5F656F',font:{family:mono,size:9}}}}}};
   } else {
     const vulns=(r&&r.vulnerabilities_found)||[];
     const sev={CRITICAL:0,HIGH:0,MEDIUM:0,LOW:0};

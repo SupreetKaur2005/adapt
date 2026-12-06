@@ -278,6 +278,24 @@ def run_simulation(sim_id: str, target_path: str, is_git: bool, n_rounds: int = 
         remediations = getattr(state, "remediations", [])
         vulns = _collect_vulnerabilities(state, temp_dir)
 
+        live_attack = None
+        try:
+            from adapt.sandbox.target_runner import run_live_target_cycle
+            simulations[sim_id]["logs"].append(f"Booting isolated {stack} sandbox container for live HTTP verification...")
+            patches = [
+                {"file_path": (h.get("blue") or {}).get("patch_file") or "", "diff": (h.get("blue") or {}).get("patch_diff") or ""}
+                for h in _serialize_history(state)
+            ]
+            live_attack = run_live_target_cycle(temp_dir, stack, sim_id, objective, patches)
+            if live_attack:
+                simulations[sim_id]["logs"].append(
+                    f"Live container probe complete: exploited={live_attack.get('exploited')}, defended={live_attack.get('defended_by_patch', live_attack.get('defended_by_secure_mode'))}"
+                )
+            else:
+                simulations[sim_id]["logs"].append("Live container probe skipped (no runnable HTTP entrypoint or Docker unavailable).")
+        except Exception as e:
+            simulations[sim_id]["logs"].append(f"Live container probe skipped: {e}")
+
         simulations[sim_id]["logs"].append("Simulation completed successfully.")
 
         clean_history = _serialize_history(state)
@@ -299,6 +317,7 @@ def run_simulation(sim_id: str, target_path: str, is_git: bool, n_rounds: int = 
             "remediations": remediations,
             "snort_rules": getattr(state, "snort_rules", []),
             "history": clean_history,
+            "live_attack": live_attack,
         }
     except Exception as e:
         simulations[sim_id]["logs"].append(f"Engine execution error: {str(e)}")
