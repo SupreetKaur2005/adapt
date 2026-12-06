@@ -393,7 +393,7 @@ function displayResults(result, opts) {
     const chartContainer = document.getElementById('chart-container');
     const vizMeta = document.getElementById('viz-meta');
     if (result.graph_url) {
-        cfgImg.onerror = () => { cfgImg.classList.add('hidden'); chartContainer.classList.remove('hidden'); vizMeta.textContent = 'ARBITRATION OUTCOME RATIO'; renderOutcomeChart(result.passed || 0, result.blocked || 0, result.pivoted || 0); };
+        cfgImg.onerror = () => { cfgImg.classList.add('hidden'); chartContainer.classList.remove('hidden'); vizMeta.textContent = 'RED vs BLUE · ENGAGEMENT OUTCOME'; renderOutcomeViz(result); };
         cfgImg.src = result.graph_url + (result.graph_url.indexOf('data:') === 0 ? '' : ('?t=' + Date.now()));
         cfgImg.classList.remove('hidden');
         chartContainer.classList.add('hidden');
@@ -401,8 +401,8 @@ function displayResults(result, opts) {
     } else {
         cfgImg.classList.add('hidden');
         chartContainer.classList.remove('hidden');
-        vizMeta.textContent = 'ARBITRATION OUTCOME RATIO';
-        renderOutcomeChart(result.passed || 0, result.blocked || 0, result.pivoted || 0);
+        vizMeta.textContent = 'RED vs BLUE · ENGAGEMENT OUTCOME';
+        renderOutcomeViz(result);
     }
 
     // Vulnerabilities
@@ -488,24 +488,74 @@ function makeCodeBlock(header, body, isDiff) {
     return block;
 }
 
-function renderOutcomeChart(passed, blocked, pivoted) {
-    const el = document.getElementById('resultChart');
-    if (!el || typeof Chart === 'undefined') return;
-    const ctx = el.getContext('2d');
-    if (resultsChartInstance) resultsChartInstance.destroy();
-    const data = [passed, blocked, pivoted];
-    if (data.every(v => !v)) data[2] = 1; // avoid an empty doughnut
-    resultsChartInstance = new Chart(ctx, {
-        type: 'doughnut',
-        data: {
-            labels: ['Red Breaches (PASS)', 'Blue Blocks (BLOCK)', 'Pivots (PIVOT)'],
-            datasets: [{ data, backgroundColor: ['#E34D52', '#48B982', '#C7923E'], borderWidth: 0, hoverOffset: 4 }]
-        },
-        options: {
-            responsive: true, maintainAspectRatio: false, cutout: '76%',
-            plugins: { legend: { position: 'bottom', labels: { color: '#969CA4', boxWidth: 10, padding: 15, font: { family: '"IBM Plex Mono", monospace', size: 11 } } } }
-        }
+// Red-vs-Blue engagement panel. Unlike the old verdict doughnut (which showed a
+// single solid ring whenever every round shared a verdict), this stays
+// informative at any scale: it separates the two outcomes a PASS depends on --
+// did RED land an exploit, and did BLUE's patch verify -- as independent rates,
+// then lists each round as RED -> BLUE -> verdict. Fully inline-styled so it
+// renders identically no matter which stylesheet hosts it.
+function renderOutcomeViz(result) {
+    const host = document.getElementById('chart-container');
+    if (!host) return;
+    if (resultsChartInstance) { try { resultsChartInstance.destroy(); } catch (e) {} resultsChartInstance = null; }
+
+    const truthy = v => v === true || v === 1 || v === 'True' || v === 'true';
+    const history = result.history || [];
+    let breaches = 0, patches = 0, verified = 0;
+    const rows = history.map(h => {
+        const r = truthy(h.red && h.red.success);
+        const b = truthy(h.blue && h.blue.success);
+        if (r) breaches++;
+        if (b) patches++;
+        if (r && b) verified++;
+        return { n: h.round, r, b, verdict: (h.verdict || 'PIVOT').toUpperCase() };
     });
+    let rounds = rows.length || result.techniques_tested || 0;
+    if (!rows.length) {
+        // No per-round detail (e.g. a run still streaming) -> fall back to the
+        // arbitration tallies so the panel is never blank or misleading.
+        verified = result.passed || 0;
+        patches = result.passed || 0;
+        breaches = (result.passed || 0) + (result.pivoted || 0);
+        rounds = result.techniques_tested || (verified + (result.blocked || 0) + (result.pivoted || 0)) || 0;
+    }
+    const pct = n => rounds ? Math.round((n / rounds) * 100) : 0;
+    const RED = '#E34D52', GREEN = '#48B982', AMBER = '#C7923E';
+    const vColor = v => v === 'PASS' ? GREEN : (v === 'BLOCK' ? RED : AMBER);
+
+    const gauge = (label, n, color) => `
+      <div style="margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;font-family:'IBM Plex Mono',monospace;font-size:10.5px;letter-spacing:.05em;color:#969CA4;margin-bottom:6px;">
+          <span>${label}</span><span style="color:#E6E8EB;font-weight:600;">${n}/${rounds} · ${pct(n)}%</span>
+        </div>
+        <div style="height:8px;background:rgba(255,255,255,0.06);border-radius:2px;overflow:hidden;">
+          <div style="height:100%;width:${pct(n)}%;background:${color};border-radius:2px;transition:width .6s ease;"></div>
+        </div>
+      </div>`;
+
+    const chip = (on, label, color) => `
+      <span style="font-family:'IBM Plex Mono',monospace;font-size:9.5px;letter-spacing:.04em;font-weight:600;padding:3px 8px;border-radius:2px;border:1px solid ${on ? color : 'rgba(255,255,255,0.12)'};color:${on ? '#0B0C0E' : '#5F656F'};background:${on ? color : 'transparent'};">${label} ${on ? '✓' : '✗'}</span>`;
+
+    const roundRows = rows.map(row => `
+      <div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-top:1px solid rgba(255,255,255,0.05);">
+        <span style="font-family:'IBM Plex Mono',monospace;font-size:10px;color:#969CA4;width:30px;flex:none;">R${row.n}</span>
+        ${chip(row.r, 'RED', RED)}
+        <span style="color:#5F656F;font-size:11px;">→</span>
+        ${chip(row.b, 'BLUE', GREEN)}
+        <span style="margin-left:auto;font-family:'IBM Plex Mono',monospace;font-size:9.5px;font-weight:700;letter-spacing:.08em;color:${vColor(row.verdict)};">${row.verdict}</span>
+      </div>`).join('');
+
+    host.innerHTML = `
+      <div style="width:100%;height:100%;overflow:auto;padding:6px 8px;box-sizing:border-box;text-align:left;">
+        <div style="display:flex;align-items:baseline;gap:12px;">
+          <span style="font-family:'IBM Plex Mono',monospace;font-size:34px;font-weight:700;color:${GREEN};line-height:1;">${verified}<span style="color:#5F656F;font-size:19px;"> / ${rounds}</span></span>
+          <span style="font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:.12em;color:#969CA4;line-height:1.3;">ROUNDS<br>VERIFIED&nbsp;PASS</span>
+        </div>
+        <div style="font-family:'IBM Plex Mono',monospace;font-size:9.5px;color:#5F656F;margin:9px 0 16px;line-height:1.5;">A round PASSes only when Red lands an exploit <span style="color:${GREEN};">AND</span> Blue's patch verifies.</div>
+        ${gauge('RED TEAM · breach rate', breaches, RED)}
+        ${gauge('BLUE TEAM · remediation rate', patches, GREEN)}
+        ${rows.length ? `<div style="margin-top:14px;">${roundRows}</div>` : ''}
+      </div>`;
 }
 
 // ==========================================
@@ -623,7 +673,19 @@ async function liveAttack() {
         document.getElementById('cfg-graph-img').classList.add('hidden');
         document.getElementById('chart-container').classList.remove('hidden');
         document.getElementById('viz-meta').textContent = 'LIVE ATTACK OUTCOME';
-        renderOutcomeChart(data.exploited ? 1 : 0, data.defended_by_secure_mode ? 1 : 0, 0);
+        const exploited = !!data.exploited, defended = !!data.defended_by_secure_mode;
+        renderOutcomeViz({
+            techniques_tested: 1,
+            passed: (exploited && defended) ? 1 : 0,
+            blocked: (!exploited && defended) ? 1 : 0,
+            pivoted: (exploited && !defended) ? 1 : 0,
+            history: [{
+                round: 1,
+                red: { success: exploited },
+                blue: { success: defended },
+                verdict: (exploited && defended) ? 'PASS' : (defended ? 'BLOCK' : 'PIVOT')
+            }]
+        });
     }
 }
 
